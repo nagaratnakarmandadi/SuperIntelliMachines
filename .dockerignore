@@ -1,0 +1,9 @@
+.git
+target
+data
+uploads
+sample-receipts
+.env
+.settings
+.classpath
+.project
