@@ -5,7 +5,6 @@ import com.meridian.auditor.entity.ExpenseCategory;
 import com.meridian.auditor.entity.ExpenseClaim;
 import com.meridian.auditor.service.ClaimService;
 import com.meridian.auditor.service.SampleDataService;
-import com.meridian.auditor.service.ai.GeminiReceiptExtractor;
 import com.meridian.auditor.service.policy.PolicyAuditEngine;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.UrlResource;
@@ -31,17 +30,14 @@ public class ClaimController {
     private final ClaimService claimService;
     private final PolicyAuditEngine auditEngine;
     private final SampleDataService sampleDataService;
-    private final GeminiReceiptExtractor extractor;
 
     public ClaimController(
             ClaimService claimService,
             PolicyAuditEngine auditEngine,
-            SampleDataService sampleDataService,
-            GeminiReceiptExtractor extractor) {
+            SampleDataService sampleDataService) {
         this.claimService = claimService;
         this.auditEngine = auditEngine;
         this.sampleDataService = sampleDataService;
-        this.extractor = extractor;
     }
 
     @GetMapping("/")
@@ -69,7 +65,6 @@ public class ClaimController {
         model.addAttribute("statuses", ClaimStatus.values());
         model.addAttribute("totalClaimed", totalClaimed);
         model.addAttribute("totalApproved", totalApproved);
-        model.addAttribute("geminiConfigured", extractor.isGeminiConfigured());
         model.addAttribute("sampleFiles", sampleDataService.listSampleFilenames());
         return "claims";
     }
@@ -78,7 +73,6 @@ public class ClaimController {
     public String newClaimForm(Model model) {
         model.addAttribute("today", LocalDate.now());
         model.addAttribute("categories", ExpenseCategory.values());
-        model.addAttribute("geminiConfigured", extractor.isGeminiConfigured());
         model.addAttribute("sampleFiles", sampleDataService.listSampleFilenames());
         return "claim-new";
     }
@@ -122,7 +116,6 @@ public class ClaimController {
         }
         model.addAttribute("claim", claim);
         model.addAttribute("categories", ExpenseCategory.values());
-        model.addAttribute("geminiConfigured", extractor.isGeminiConfigured());
         return "claim-detail";
     }
 

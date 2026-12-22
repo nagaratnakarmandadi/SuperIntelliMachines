@@ -31,8 +31,8 @@
                 </li>
             </ul>
             <div class="d-flex align-items-center gap-2">
-                <span th:if="${geminiConfigured}" class="badge bg-success">Gemini Vision: Live</span>
-                <span th:unless="${geminiConfigured}" class="badge bg-warning text-dark">Offline / Demo Extractor</span>
+                <span th:if="${aiConfigured}" class="badge bg-success" th:text="${aiProviderLabel}">AI Vision: Live</span>
+                <span th:unless="${aiConfigured}" class="badge bg-warning text-dark" th:text="${aiProviderLabel}">Offline / Demo Extractor</span>
             </div>
         </div>
     </div>

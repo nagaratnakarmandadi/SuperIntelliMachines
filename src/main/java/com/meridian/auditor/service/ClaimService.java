@@ -9,6 +9,7 @@ import com.meridian.auditor.repository.ExpenseClaimRepository;
 import com.meridian.auditor.repository.ExpenseLineItemRepository;
 import com.meridian.auditor.repository.ReceiptFileRepository;
 import com.meridian.auditor.service.ai.GeminiReceiptExtractor;
+import com.meridian.auditor.service.ai.GroqReceiptExtractor;
 import com.meridian.auditor.service.policy.PolicyAuditEngine;
 import com.meridian.auditor.service.policy.PolicyService;
 import org.springframework.beans.factory.annotation.Value;
@@ -32,7 +33,8 @@ public class ClaimService {
     private final ExpenseClaimRepository claimRepository;
     private final ExpenseLineItemRepository lineItemRepository;
     private final ReceiptFileRepository receiptFileRepository;
-    private final GeminiReceiptExtractor extractor;
+    private final GeminiReceiptExtractor geminiExtractor;
+    private final GroqReceiptExtractor groqExtractor;
     private final PolicyAuditEngine auditEngine;
     private final PolicyService policyService;
     private final ObjectMapper objectMapper;
@@ -42,7 +44,8 @@ public class ClaimService {
             ExpenseClaimRepository claimRepository,
             ExpenseLineItemRepository lineItemRepository,
             ReceiptFileRepository receiptFileRepository,
-            GeminiReceiptExtractor extractor,
+            GeminiReceiptExtractor geminiExtractor,
+            GroqReceiptExtractor groqExtractor,
             PolicyAuditEngine auditEngine,
             PolicyService policyService,
             ObjectMapper objectMapper,
@@ -50,7 +53,8 @@ public class ClaimService {
         this.claimRepository = claimRepository;
         this.lineItemRepository = lineItemRepository;
         this.receiptFileRepository = receiptFileRepository;
-        this.extractor = extractor;
+        this.geminiExtractor = geminiExtractor;
+        this.groqExtractor = groqExtractor;
         this.auditEngine = auditEngine;
         this.policyService = policyService;
         this.objectMapper = objectMapper;
@@ -116,7 +120,9 @@ public class ClaimService {
                 if (file == null || file.isEmpty()) continue;
                 byte[] bytes = file.getBytes();
                 String originalName = file.getOriginalFilename() != null ? file.getOriginalFilename() : "receipt";
-                ExtractedReceiptData extracted = extractor.extract(bytes, file.getContentType(), originalName, employeeNote);
+                ExtractedReceiptData extracted = groqExtractor.isConfigured()
+                        ? groqExtractor.extract(bytes, file.getContentType(), originalName, employeeNote)
+                        : geminiExtractor.extract(bytes, file.getContentType(), originalName, employeeNote);
                 inputs.add(new DemoReceiptInput(originalName, file.getContentType(), bytes, extracted));
             }
         }

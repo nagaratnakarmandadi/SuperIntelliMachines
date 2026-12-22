@@ -70,7 +70,9 @@ PdfReportService         Inline edit + Re-audit + 1-tap Approve/Reject/Needs Inf
 
 ### 2) Member 2 — `feature/ai-extraction`
 * **Owned Files:**
+  * `src/main/java/com/meridian/auditor/service/ai/GroqReceiptExtractor.java`
   * `src/main/java/com/meridian/auditor/service/ai/GeminiReceiptExtractor.java`
+  * `src/main/java/com/meridian/auditor/service/ai/ReceiptExtractionSupport.java`
 * **How It Works (Plain English):**
   * When `GEMINI_API_KEY` is set, `GeminiReceiptExtractor` sends the uploaded image or PDF bytes (plus the employee's note) to Gemini (`gemini-3.8-flash`) and asks for strict JSON containing vendor, bill number, date, category, GST breakdown, amount in figures & words, language detected, and English translations.
   * It instructs Gemini **never to guess** blurry or cut-off numbers/dates and instead put them in `unreadableFields`.

@@ -63,13 +63,17 @@ public class GeminiReceiptExtractor {
         return !apiKey.isBlank();
     }
 
+    public String getModel() {
+        return model;
+    }
+
     public ExtractedReceiptData extract(byte[] fileBytes, String mimeType, String filename, String employeeNote) {
         if (isGeminiConfigured() && fileBytes != null && fileBytes.length > 0) {
             try {
-                return callGeminiApi(fileBytes, normalizeMimeType(mimeType, filename), employeeNote);
+                return callGeminiApi(fileBytes, ReceiptExtractionSupport.normalizeMimeType(mimeType, filename), employeeNote);
             } catch (Exception e) {
                 log.warn("Gemini extraction failed for {}: {}. Falling back to offline mode.", filename, e.getMessage());
-                return buildUnreadableOfflineResult(
+                return ReceiptExtractionSupport.buildUnreadableOfflineResult(
                         employeeNote,
                         "Gemini extraction failed — running in offline mode. Please enter unreadable amounts and dates manually."
                 );
@@ -79,7 +83,7 @@ public class GeminiReceiptExtractor {
     }
 
     private ExtractedReceiptData callGeminiApi(byte[] fileBytes, String mimeType, String employeeNote) throws Exception {
-        String prompt = buildPrompt(employeeNote);
+        String prompt = ReceiptExtractionSupport.buildPrompt(employeeNote, null);
         String base64 = Base64.getEncoder().encodeToString(fileBytes);
 
         Map<String, Object> body = Map.of(
@@ -110,68 +114,7 @@ public class GeminiReceiptExtractor {
                 .path("content").path("parts").path(0)
                 .path("text").asText();
 
-        if (text == null || text.isBlank()) {
-            throw new IllegalStateException("Empty response from Gemini");
-        }
-        String cleaned = stripCodeFences(text);
-        ExtractedReceiptData parsed = objectMapper.readValue(cleaned, ExtractedReceiptData.class);
-        if (parsed.getItems() == null || parsed.getItems().isEmpty()) {
-            ExtractedLineItem fallback = new ExtractedLineItem();
-            fallback.setUnreadableFields(List.of("vendorName", "expenseDate", "amountInclGst"));
-            fallback.setDescription("No readable line items detected");
-            parsed.setItems(List.of(fallback));
-        }
-        return parsed;
-    }
-
-    private String buildPrompt(String employeeNote) {
-        return """
-                You are an accurate receipt data extractor for an Indian company expense auditor.
-                The receipt may be an image or PDF in English, Hindi, Telugu, or mixed languages.
-                Employee note (may also be in any language): "%s"
-
-                RULES:
-                1. NEVER guess or invent unreadable, blurry, faded, or cut-off fields.
-                   If a field (especially vendorName, expenseDate, amountInclGst) is unreadable or missing, set it to null and add its field name to "unreadableFields".
-                2. Translate Hindi/Telugu/regional text into English for vendorName, description, and translatedNote.
-                3. If a single bill contains mixed categories (for example, a hotel bill with Room Tariff, Breakfast/Meal, and Alcohol/Beer/Minibar), split them into separate entries in "items".
-                4. Extract BOTH numeric figures ("amountInFigures") and written amount in words converted to a number ("amountInWords") plus the raw words ("amountInWordsText") if printed on the receipt.
-                5. Extract GST breakdown ("amountExclGst", "gstAmount", "amountInclGst") when available.
-                6. For hotel bills, detect if breakfast is included (e.g. CP plan, "Incl. Breakfast", "Complimentary Breakfast"), whether company GSTIN is printed ("companyGstinPresent"), and whether the employee's name is printed ("employeeNameOnInvoice").
-                7. Allowed values for "category": HOTEL, MEALS, CLIENT_MEALS, LOCAL_TRAVEL, INTERCITY_TRAVEL, LAUNDRY, ALCOHOL_TOBACCO_PERSONAL, OTHER.
-
-                Return strictly valid JSON matching this schema:
-                {
-                  "detectedLanguage": "English|Hindi|Telugu|Mixed",
-                  "translatedNote": "English translation of employee note or null",
-                  "items": [
-                    {
-                      "vendorName": "string or null",
-                      "billNumber": "string or null",
-                      "expenseDate": "YYYY-MM-DD or null",
-                      "category": "HOTEL|MEALS|CLIENT_MEALS|LOCAL_TRAVEL|INTERCITY_TRAVEL|LAUNDRY|ALCOHOL_TOBACCO_PERSONAL|OTHER",
-                      "description": "concise English description",
-                      "amountExclGst": number or null,
-                      "gstAmount": number or null,
-                      "amountInclGst": number or null,
-                      "amountInFigures": number or null,
-                      "amountInWords": number or null,
-                      "amountInWordsText": "string or null",
-                      "includesBreakfast": boolean,
-                      "isBreakfastMeal": boolean,
-                      "companyGstinPresent": boolean,
-                      "employeeNameOnInvoice": boolean,
-                      "attendeeCount": integer or null,
-                      "attendeeNames": "string or null",
-                      "travelMode": "AIR|TRAIN|CAB|AUTO|METRO|OTHER|null",
-                      "travelClass": "ECONOMY|BUSINESS|FIRST|1AC|2AC|3AC|SLEEPER|null",
-                      "priorApprovalRef": "string or null",
-                      "confidence": number between 0 and 1,
-                      "unreadableFields": ["fieldName"]
-                    }
-                  ]
-                }
-                """.formatted(employeeNote != null ? employeeNote.replace("\"", "'") : "");
+        return ReceiptExtractionSupport.parseAiJson(objectMapper, text);
     }
 
     /**
@@ -197,24 +140,10 @@ public class GeminiReceiptExtractor {
             }
         }
 
-        return buildUnreadableOfflineResult(
+        return ReceiptExtractionSupport.buildUnreadableOfflineResult(
                 employeeNote,
-                "Running in offline mode (Gemini extraction unavailable). Please enter unreadable amounts and dates manually."
+                "Running in offline mode (AI extraction unavailable). Please enter unreadable amounts and dates manually."
         );
-    }
-
-    private ExtractedReceiptData buildUnreadableOfflineResult(String employeeNote, String warningMessage) {
-        ExtractedReceiptData data = new ExtractedReceiptData();
-        data.setDetectedLanguage("Offline Mode");
-        data.setTranslatedNote(employeeNote);
-        data.setOfflineMode(true);
-        data.setWarningMessage(warningMessage);
-        ExtractedLineItem item = new ExtractedLineItem();
-        item.setDescription("Extraction unavailable in offline mode — manual entry required");
-        item.setConfidence(0.0);
-        item.setUnreadableFields(new ArrayList<>(List.of("vendorName", "expenseDate", "amountInclGst")));
-        data.setItems(List.of(item));
-        return data;
     }
 
     private ExtractedReceiptData parsePlainTextReceipt(String text, String employeeNote) {
