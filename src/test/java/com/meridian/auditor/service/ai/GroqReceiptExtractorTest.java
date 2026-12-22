@@ -13,6 +13,7 @@ import org.springframework.web.client.RestClient;
 
 import java.math.BigDecimal;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.*;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
@@ -21,24 +22,31 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 class GroqReceiptExtractorTest {
 
     @Test
-    void whenGroqReturnsQwenThinkAndJson_extractsLineItemsCleanly() {
-        RestClient.Builder builder = RestClient.builder().baseUrl("https://groq.test/openai/v1/chat/completions");
+    void whenSpringAiGroqReturnsQwenThinkAndJson_extractsLineItemsCleanly() {
+        RestClient.Builder builder = RestClient.builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
 
-        GroqReceiptExtractor extractor = new GroqReceiptExtractor(
-                builder.build(),
+        GroqReceiptExtractor extractor = GroqReceiptExtractor.forTest(
+                builder,
                 new ObjectMapper(),
                 "test-groq-key",
-                "qwen/qwen3.8-27b"
+                "qwen/qwen3.8-27b",
+                "https://groq.test/openai/v1/chat/completions"
         );
 
         String groqResponse = """
                 {
+                  "id": "chatcmpl-test",
+                  "object": "chat.completion",
+                  "model": "qwen/qwen3.8-27b",
                   "choices": [
                     {
+                      "index": 0,
                       "message": {
+                        "role": "assistant",
                         "content": "<think>Reading receipt...</think>{\\"detectedLanguage\\":\\"Hindi\\",\\"translatedNote\\":\\"Lunch\\",\\"items\\":[{\\"vendorName\\":\\"Annapurna Dhaba\\",\\"billNumber\\":\\"AD-10\\",\\"expenseDate\\":\\"2026-12-18\\",\\"category\\":\\"MEALS\\",\\"description\\":\\"Thali Lunch\\",\\"amountExclGst\\":400,\\"gstAmount\\":20,\\"amountInclGst\\":420,\\"amountInFigures\\":420,\\"unreadableFields\\":[]}]}"
-                      }
+                      },
+                      "finish_reason": "stop"
                     }
                   ]
                 }
@@ -47,6 +55,8 @@ class GroqReceiptExtractorTest {
         server.expect(requestTo("https://groq.test/openai/v1/chat/completions"))
                 .andExpect(method(HttpMethod.POST))
                 .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer test-groq-key"))
+                .andExpect(content().string(containsString("\"model\":\"qwen/qwen3.8-27b\"")))
+                .andExpect(content().string(containsString("data:image/png;base64,")))
                 .andRespond(withSuccess(groqResponse, MediaType.APPLICATION_JSON));
 
         ExtractedReceiptData result = extractor.extract(
@@ -65,15 +75,16 @@ class GroqReceiptExtractorTest {
     }
 
     @Test
-    void whenGroqFails_returnsOfflineModeWarningAndNullAmountsWithoutGuessing() {
-        RestClient.Builder builder = RestClient.builder().baseUrl("https://groq.test/openai/v1/chat/completions");
+    void whenSpringAiGroqFails_returnsOfflineModeWarningAndNullAmountsWithoutGuessing() {
+        RestClient.Builder builder = RestClient.builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
 
-        GroqReceiptExtractor extractor = new GroqReceiptExtractor(
-                builder.build(),
+        GroqReceiptExtractor extractor = GroqReceiptExtractor.forTest(
+                builder,
                 new ObjectMapper(),
                 "test-groq-key",
-                "qwen/qwen3.8-27b"
+                "qwen/qwen3.8-27b",
+                "https://groq.test/openai/v1/chat/completions"
         );
 
         server.expect(requestTo("https://groq.test/openai/v1/chat/completions"))

@@ -1,22 +1,35 @@
 package com.meridian.auditor.service.ai;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.meridian.auditor.dto.ExtractedReceiptData;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.openai.OpenAiChatModel;
+import org.springframework.ai.openai.OpenAiChatOptions;
+import org.springframework.ai.openai.api.OpenAiApi;
+import org.springframework.ai.openai.api.ResponseFormat;
+import org.springframework.ai.retry.NonTransientAiException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.retry.support.RetryTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.util.MimeType;
+import org.springframework.util.MimeTypeUtils;
 import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientResponseException;
 
+import java.net.URI;
 import java.time.Duration;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.List;
 
+/**
+ * Extracts structured receipt fields via Spring AI {@link ChatClient} backed by
+ * Groq's OpenAI-compatible Chat Completions endpoint ({@link OpenAiChatModel}).
+ * AI only reads the receipt; Java ({@code PolicyAuditEngine}) decides every policy outcome.
+ */
 @Service
 public class GroqReceiptExtractor {
 
@@ -24,7 +37,7 @@ public class GroqReceiptExtractor {
 
     private final String apiKey;
     private final String model;
-    private final RestClient restClient;
+    private final ChatClient chatClient;
     private final ObjectMapper objectMapper;
 
     @Autowired
@@ -34,25 +47,37 @@ public class GroqReceiptExtractor {
             @Value("${groq.api.key:}") String apiKey,
             @Value("${groq.model:qwen/qwen3.8-27b}") String model,
             @Value("${groq.api.url:https://api.groq.com/openai/v1/chat/completions}") String apiUrl) {
-        this.apiKey = apiKey != null ? apiKey.trim() : "";
-        this.model = model;
-        this.objectMapper = objectMapper;
-
-        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(Duration.ofSeconds(15));
-        factory.setReadTimeout(Duration.ofSeconds(45));
-
-        this.restClient = restClientBuilder
-                .baseUrl(apiUrl)
-                .requestFactory(factory)
-                .build();
+        this(restClientBuilder, objectMapper, apiKey, model, apiUrl, true);
     }
 
-    GroqReceiptExtractor(RestClient restClient, ObjectMapper objectMapper, String apiKey, String model) {
-        this.restClient = restClient;
-        this.objectMapper = objectMapper;
+    private GroqReceiptExtractor(
+            RestClient.Builder restClientBuilder,
+            ObjectMapper objectMapper,
+            String apiKey,
+            String model,
+            String apiUrl,
+            boolean configureTimeouts) {
+        RestClient.Builder clientBuilder = restClientBuilder;
+        if (configureTimeouts) {
+            SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+            factory.setConnectTimeout(Duration.ofSeconds(15));
+            factory.setReadTimeout(Duration.ofSeconds(45));
+            clientBuilder = restClientBuilder.requestFactory(factory);
+        }
         this.apiKey = apiKey != null ? apiKey.trim() : "";
         this.model = model;
+        this.objectMapper = objectMapper;
+        this.chatClient = buildChatClient(clientBuilder, this.apiKey, model, apiUrl);
+    }
+
+    static GroqReceiptExtractor forTest(
+            RestClient.Builder restClientBuilder,
+            ObjectMapper objectMapper,
+            String apiKey,
+            String model,
+            String apiUrl) {
+        // Keep test-supplied RestClient.Builder requestFactory intact (e.g. MockRestServiceServer).
+        return new GroqReceiptExtractor(restClientBuilder, objectMapper, apiKey, model, apiUrl, false);
     }
 
     public boolean isConfigured() {
@@ -85,26 +110,24 @@ public class GroqReceiptExtractor {
                 images.add(new ImagePayload(imgMime, fileBytes));
             }
 
+            String prompt = ReceiptExtractionSupport.buildPrompt(employeeNote, pdfText);
             if (!images.isEmpty()) {
                 try {
-                    return callGroqApi(images, ReceiptExtractionSupport.buildPrompt(employeeNote, pdfText));
-                } catch (RestClientResponseException rce) {
-                    // If the configured Groq model is text-only and rejects image_url, retry with extracted PDF text if available
-                    if (rce.getStatusCode().value() == 400 && !pdfText.isBlank()) {
-                        log.info("Groq model {} rejected image payload ({}); retrying with extracted PDF text.", model, rce.getResponseBodyAsString());
-                        return callGroqApi(List.of(), ReceiptExtractionSupport.buildPrompt(employeeNote, pdfText));
+                    return callGroqViaSpringAi(images, prompt);
+                } catch (NonTransientAiException ntae) {
+                    if (!pdfText.isBlank() && isBadRequest(ntae)) {
+                        log.info("Groq model {} rejected image payload ({}); retrying with extracted PDF text.", model, ntae.getMessage());
+                        return callGroqViaSpringAi(List.of(), prompt);
                     }
-                    throw rce;
+                    throw ntae;
                 }
             } else if (!pdfText.isBlank()) {
-                return callGroqApi(List.of(), ReceiptExtractionSupport.buildPrompt(employeeNote, pdfText));
+                return callGroqViaSpringAi(List.of(), prompt);
             }
             throw new IllegalStateException("No readable image or text content in file");
         } catch (Exception e) {
-            String detail = (e instanceof RestClientResponseException rce)
-                    ? rce.getStatusCode() + " " + rce.getResponseBodyAsString()
-                    : e.getMessage();
-            log.warn("Groq extraction failed for {} using model {}: {}. Falling back to offline mode.", filename, model, detail);
+            log.warn("Groq extraction via Spring AI failed for {} using model {}: {}. Falling back to offline mode.",
+                    filename, model, e.getMessage());
             return ReceiptExtractionSupport.buildUnreadableOfflineResult(
                     employeeNote,
                     "Groq extraction failed — running in offline mode. Please enter unreadable amounts and dates manually."
@@ -112,46 +135,78 @@ public class GroqReceiptExtractor {
         }
     }
 
-    private ExtractedReceiptData callGroqApi(List<ImagePayload> images, String prompt) throws Exception {
-        Object content;
-        if (images.isEmpty()) {
-            content = prompt;
-        } else {
-            List<Map<String, Object>> parts = new ArrayList<>();
-            parts.add(Map.of("type", "text", "text", prompt));
-            for (ImagePayload img : images) {
-                String dataUrl = "data:" + img.mimeType() + ";base64," + Base64.getEncoder().encodeToString(img.bytes());
-                parts.add(Map.of(
-                        "type", "image_url",
-                        "image_url", Map.of("url", dataUrl)
-                ));
-            }
-            content = parts;
-        }
+    private ExtractedReceiptData callGroqViaSpringAi(List<ImagePayload> images, String prompt) throws Exception {
+        OpenAiChatOptions options = OpenAiChatOptions.builder()
+                .model(model)
+                .temperature(0.1)
+                .responseFormat(ResponseFormat.builder().type(ResponseFormat.Type.JSON_OBJECT).build())
+                .build();
 
-        Map<String, Object> body = Map.of(
-                "model", model,
-                "temperature", 0.1,
-                "response_format", Map.of("type", "json_object"),
-                "messages", List.of(Map.of(
-                        "role", "user",
-                        "content", content
-                ))
-        );
+        String content = chatClient.prompt()
+                .options(options)
+                .user(userSpec -> {
+                    userSpec.text(prompt);
+                    for (ImagePayload img : images) {
+                        MimeType mt = MimeTypeUtils.parseMimeType(img.mimeType());
+                        userSpec.media(mt, new ByteArrayResource(img.bytes()));
+                    }
+                })
+                .call()
+                .content();
 
-        String responseJson = restClient.post()
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + apiKey)
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(body)
-                .retrieve()
-                .body(String.class);
-
-        JsonNode root = objectMapper.readTree(responseJson);
-        String text = root.path("choices").path(0)
-                .path("message").path("content").asText();
-
-        return ReceiptExtractionSupport.parseAiJson(objectMapper, text);
+        return ReceiptExtractionSupport.parseAiJson(objectMapper, content);
     }
+
+    private static ChatClient buildChatClient(
+            RestClient.Builder restClientBuilder,
+            String apiKey,
+            String model,
+            String apiUrl) {
+        Endpoint endpoint = splitEndpoint(apiUrl);
+        String effectiveKey = (apiKey == null || apiKey.isBlank()) ? "offline-mode" : apiKey;
+
+        OpenAiApi openAiApi = OpenAiApi.builder()
+                .baseUrl(endpoint.baseUrl())
+                .completionsPath(endpoint.completionsPath())
+                .apiKey(effectiveKey)
+                .restClientBuilder(restClientBuilder)
+                .build();
+
+        // Single attempt so offline fallback happens immediately without multi-second retry backoff.
+        OpenAiChatModel chatModel = OpenAiChatModel.builder()
+                .openAiApi(openAiApi)
+                .defaultOptions(OpenAiChatOptions.builder().model(model).temperature(0.1).build())
+                .retryTemplate(RetryTemplate.builder().maxAttempts(1).build())
+                .build();
+
+        return ChatClient.builder(chatModel).build();
+    }
+
+    private static Endpoint splitEndpoint(String apiUrl) {
+        if (apiUrl == null || apiUrl.isBlank()) {
+            return new Endpoint("https://api.groq.com/openai", "/v1/chat/completions");
+        }
+        String trimmed = apiUrl.trim();
+        if (trimmed.endsWith("/v1/chat/completions")) {
+            String base = trimmed.substring(0, trimmed.length() - "/v1/chat/completions".length());
+            return new Endpoint(base.isEmpty() ? "https://api.groq.com/openai" : base, "/v1/chat/completions");
+        }
+        if (trimmed.endsWith("/chat/completions")) {
+            String base = trimmed.substring(0, trimmed.length() - "/chat/completions".length());
+            return new Endpoint(base.isEmpty() ? "https://api.groq.com/openai/v1" : base, "/chat/completions");
+        }
+        URI uri = URI.create(trimmed);
+        String base = uri.getScheme() + "://" + uri.getAuthority();
+        String path = (uri.getRawPath() == null || uri.getRawPath().isBlank()) ? "/v1/chat/completions" : uri.getRawPath();
+        return new Endpoint(base, path);
+    }
+
+    private static boolean isBadRequest(NonTransientAiException e) {
+        String msg = e.getMessage();
+        return msg != null && msg.startsWith("400");
+    }
+
+    private record Endpoint(String baseUrl, String completionsPath) {}
 
     private record ImagePayload(String mimeType, byte[] bytes) {}
 }
