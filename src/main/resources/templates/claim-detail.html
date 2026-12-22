@@ -83,7 +83,7 @@
                                    th:classappend="${line.vendorName == null or line.vendorName.isBlank()} ? 'border-warning bg-warning-subtle' : ''"
                                    th:value="${line.vendorName}" placeholder="Enter vendor">
                         </div>
-                        <div class="col-md-3">
+                        <div class="col-md-2">
                             <label class="form-label small fw-semibold">Bill No.</label>
                             <input type="text" name="billNumber" class="form-control form-control-sm" th:value="${line.billNumber}">
                         </div>
@@ -93,18 +93,18 @@
                                    th:classappend="${line.expenseDate == null} ? 'border-warning bg-warning-subtle' : ''"
                                    th:value="${line.expenseDate}">
                         </div>
-                        <div class="col-md-3">
+                        <div class="col-md-4">
                             <label class="form-label small fw-semibold">Category</label>
                             <select name="category" class="form-select form-select-sm">
                                 <option th:each="c : ${categories}" th:value="${c}" th:text="${c.label}" th:selected="${c == line.category}"></option>
                             </select>
                         </div>
 
-                        <div class="col-md-3">
+                        <div class="col-md-2">
                             <label class="form-label small fw-semibold">Excl. GST (₹)</label>
                             <input type="number" step="0.01" name="amountExclGst" class="form-control form-control-sm" th:value="${line.amountExclGst}">
                         </div>
-                        <div class="col-md-3">
+                        <div class="col-md-2">
                             <label class="form-label small fw-semibold">GST (₹)</label>
                             <input type="number" step="0.01" name="gstAmount" class="form-control form-control-sm" th:value="${line.gstAmount}">
                         </div>
@@ -114,7 +114,7 @@
                                    th:classappend="${line.amountInclGst == null} ? 'border-warning bg-warning-subtle' : ''"
                                    th:value="${line.amountInclGst}" placeholder="Unreadable - enter amount">
                         </div>
-                        <div class="col-md-3">
+                        <div class="col-md-5">
                             <label class="form-label small fw-semibold">Purpose (Claim)</label>
                             <input type="text" name="businessPurpose" class="form-control form-control-sm" th:value="${claim.businessPurpose}">
                         </div>

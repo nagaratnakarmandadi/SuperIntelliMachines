@@ -21,7 +21,7 @@
         <div class="col-lg-7">
             <form th:action="@{/policy/save}" th:object="${settings}" method="post" class="card border-0 shadow-sm p-4">
                 <h5 class="fw-bold mb-3">Meridian Policy Limits (P1–P12)</h5>
-                <div class="row g-3">
+                <div class="row g-3 align-items-end">
                     <div class="col-12">
                         <label class="form-label small fw-semibold">Tier 1 Cities (comma-separated)</label>
                         <input type="text" th:field="*{tier1Cities}" class="form-control form-control-sm">
@@ -39,7 +39,7 @@
                         <input type="number" step="0.01" th:field="*{noReceiptItemLimit}" class="form-control form-control-sm">
                     </div>
                     <div class="col-md-4">
-                        <label class="form-label small fw-semibold">P2 No-Receipt Monthly Cap (₹)</label>
+                        <label class="form-label small fw-semibold">P2 Monthly No-Receipt (₹)</label>
                         <input type="number" step="0.01" th:field="*{noReceiptMonthlyCap}" class="form-control form-control-sm">
                     </div>
 
@@ -91,7 +91,7 @@
                         <input type="number" step="0.01" th:field="*{laundryDailyCap}" class="form-control form-control-sm">
                     </div>
                     <div class="col-md-4">
-                        <label class="form-label small fw-semibold">P12 Finance Head Monthly (₹)</label>
+                        <label class="form-label small fw-semibold">P12 Finance Head Cap (₹)</label>
                         <input type="number" step="0.01" th:field="*{financeHeadMonthlyThreshold}" class="form-control form-control-sm">
                     </div>
 

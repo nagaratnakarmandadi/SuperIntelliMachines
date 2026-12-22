@@ -151,10 +151,10 @@
                 <thead class="table-light">
                     <tr>
                         <th>Vendor &amp; Description</th>
-                        <th>Date</th>
+                        <th class="text-nowrap">Date</th>
                         <th>Category</th>
-                        <th class="text-end">Claimed (₹)</th>
-                        <th class="text-end">Policy Eligible (₹)</th>
+                        <th class="text-end text-nowrap">Claimed (₹)</th>
+                        <th class="text-end text-nowrap">Policy Eligible (₹)</th>
                         <th>Outcome</th>
                         <th>Policy Reason</th>
                     </tr>
@@ -166,10 +166,10 @@
                             <div class="small text-muted" th:text="${line.description}"></div>
                             <div class="small text-secondary" th:if="${line.billNumber != null}">Bill: <span th:text="${line.billNumber}"></span></div>
                         </td>
-                        <td th:text="${line.expenseDate != null ? line.expenseDate : 'Unreadable'}"></td>
+                        <td class="text-nowrap" th:text="${line.expenseDate != null ? line.expenseDate : 'Unreadable'}"></td>
                         <td><span class="badge bg-light text-dark border" th:text="${line.category.label}"></span></td>
-                        <td class="text-end fw-semibold" th:text="${line.amountInclGst != null ? line.amountInclGst : 'Missing'}"></td>
-                        <td class="text-end fw-bold text-success" th:text="${line.approvedAmount}"></td>
+                        <td class="text-end text-nowrap fw-semibold" th:text="${line.amountInclGst != null ? line.amountInclGst : 'Missing'}"></td>
+                        <td class="text-end text-nowrap fw-bold text-success" th:text="${line.approvedAmount}"></td>
                         <td>
                             <span class="badge"
                                   th:classappend="${line.auditOutcome.name() == 'WITHIN_POLICY'} ? 'bg-success' : (${line.auditOutcome.name() == 'OVER_LIMIT'} ? 'bg-warning text-dark' : (${line.auditOutcome.name() == 'NEEDS_INFO'} ? 'bg-info text-dark' : (${line.auditOutcome.name() == 'POSSIBLE_DUPLICATE'} ? 'bg-purple text-white' : 'bg-danger')))"
