@@ -175,6 +175,92 @@ class PolicyAuditEngineTest {
         assertTrue(cab.getAuditReason().contains("Local Travel > 500 Flag"));
     }
 
+    @Test
+    void testCitySpellingVariantTierResolutionReceiptMismatchAndGuestNameMismatch() {
+        ExpenseClaim claim = baseClaim(1L, "EMP-6", "bengular", 2, LocalDate.of(2026, 12, 22));
+        claim.setEmployeeName("YuvaRaj");
+
+        ExpenseLineItem hotel = line(1L, claim, "Embassy Inn", "EMB-2773", LocalDate.of(2026, 12, 18),
+                ExpenseCategory.HOTEL, "Room - Executive", "8571", "8999.55");
+        hotel.setVendorCity("Hyderabad");
+        hotel.setCompanyGstinPresent(true);
+        hotel.setEmployeeNameOnInvoice(true);
+        hotel.setGuestNameOnInvoice("P MD Rahim Khan");
+        claim.getLineItems().add(hotel);
+
+        engine.auditClaimsInMemory(List.of(claim), settings, List.of());
+
+        // "bengular" resolves to Tier 1 (Bengaluru), not Tier 3
+        assertEquals(CityTier.TIER_1, claim.getCityTier());
+        // Receipt addressed in Hyderabad while claim city is bengular -> Needs info
+        assertEquals(AuditOutcome.NEEDS_INFO, hotel.getAuditOutcome());
+        assertTrue(hotel.getAuditReason().contains("City mismatch"));
+
+        // Fix claim city to Hyderabad -> now P3 guest name mismatch ("P MD Rahim Khan" vs "YuvaRaj") triggers
+        claim.setCity("Hyderabad");
+        engine.auditClaimsInMemory(List.of(claim), settings, List.of());
+        assertEquals(AuditOutcome.NEEDS_INFO, hotel.getAuditOutcome());
+        assertTrue(hotel.getAuditReason().contains("does not match employee"));
+
+        // Match employee name -> now within Tier 1 ₹5,500/night cap (₹4,285.50/night)
+        claim.setEmployeeName("P MD Rahim Khan");
+        engine.auditClaimsInMemory(List.of(claim), settings, List.of());
+        assertEquals(AuditOutcome.WITHIN_POLICY, hotel.getAuditOutcome());
+    }
+
+    @Test
+    void testMultiViolationRejectedClaimExclusionGstMismatchAndPunctuatedDuplicates() {
+        // 1. Multiple violations surfaced simultaneously (City mismatch + missing purpose + P3 missing GSTIN)
+        ExpenseClaim c1 = baseClaim(1L, "EMP-10", "bengular", 2, LocalDate.of(2026, 12, 22));
+        c1.setBusinessPurpose(null);
+        ExpenseLineItem h1 = line(1L, c1, "EMBASSY.INN", "EMB-2773", LocalDate.of(2026, 12, 18),
+                ExpenseCategory.HOTEL, "Room", "8571.00", "8999.55");
+        h1.setGstAmount(new BigDecimal("428.55"));
+        h1.setVendorCity("Hyderabad");
+        h1.setCompanyGstinPresent(false);
+        h1.setEmployeeNameOnInvoice(true);
+        c1.getLineItems().add(h1);
+
+        // 2. Punctuated OCR vendor variant matches same bill number across claims
+        ExpenseClaim c2 = baseClaim(2L, "EMP-10", "Hyderabad", 2, LocalDate.of(2026, 12, 22));
+        ExpenseLineItem h2 = line(2L, c2, "Embassy Inn", "EMB 2773", LocalDate.of(2026, 12, 18),
+                ExpenseCategory.HOTEL, "Room copy", "8571.00", "8999.55");
+        c2.getLineItems().add(h2);
+
+        // 3. Rejected claim should NOT trigger duplicate or consume daily meal cap for resubmitted bill
+        ExpenseClaim rejected = baseClaim(3L, "EMP-11", "Hyderabad", 1, LocalDate.of(2026, 12, 22));
+        rejected.setStatus(ClaimStatus.REJECTED);
+        ExpenseLineItem badMeal = line(3L, rejected, "Spice Hub", "SH-10", LocalDate.of(2026, 12, 19),
+                ExpenseCategory.MEALS, "Lunch", "800", "840");
+        rejected.getLineItems().add(badMeal);
+
+        ExpenseClaim resubmitted = baseClaim(4L, "EMP-11", "Hyderabad", 1, LocalDate.of(2026, 12, 22));
+        ExpenseLineItem goodMeal = line(4L, resubmitted, "Spice Hub", "SH-10", LocalDate.of(2026, 12, 19),
+                ExpenseCategory.MEALS, "Lunch", "800", "840");
+        resubmitted.getLineItems().add(goodMeal);
+
+        // 4. GST breakdown mismatch (800 + 40 != 1000)
+        ExpenseClaim gstClaim = baseClaim(5L, "EMP-12", "Pune", 1, LocalDate.of(2026, 12, 22));
+        ExpenseLineItem gstBad = line(5L, gstClaim, "Cafe Pune", "CP-1", LocalDate.of(2026, 12, 19),
+                ExpenseCategory.MEALS, "Dinner", "800", "1000");
+        gstBad.setGstAmount(new BigDecimal("40"));
+        gstClaim.getLineItems().add(gstBad);
+
+        engine.auditClaimsInMemory(List.of(c1, c2, rejected, resubmitted, gstClaim), settings, List.of());
+
+        assertEquals(AuditOutcome.NEEDS_INFO, h1.getAuditOutcome());
+        assertTrue(h1.getAuditReason().contains("City mismatch"));
+        assertTrue(h1.getAuditReason().contains("P11:"));
+        assertTrue(h1.getAuditReason().contains("P3: Hotel invoice is missing the company GSTIN"));
+
+        assertEquals(AuditOutcome.POSSIBLE_DUPLICATE, h2.getAuditOutcome());
+        assertEquals(AuditOutcome.WITHIN_POLICY, goodMeal.getAuditOutcome());
+        assertEquals(0, badMeal.getApprovedAmount().compareTo(BigDecimal.ZERO));
+
+        assertEquals(AuditOutcome.NEEDS_INFO, gstBad.getAuditOutcome());
+        assertTrue(gstBad.getAuditReason().contains("GST breakdown mismatch"));
+    }
+
     private ExpenseClaim baseClaim(Long id, String empId, String city, int nights, LocalDate subDate) {
         ExpenseClaim c = new ExpenseClaim();
         c.setId(id);

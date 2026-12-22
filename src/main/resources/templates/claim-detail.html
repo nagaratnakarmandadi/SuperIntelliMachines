@@ -14,7 +14,7 @@
         <div>
             <h3 class="fw-bold mb-0">
                 Claim #<span th:text="${claim.id}">1</span> — <span th:text="${claim.employeeName}">Employee</span>
-                <span class="badge bg-secondary ms-1" th:text="${claim.city + ' (' + claim.cityTier.label + ')'}"></span>
+                <span class="badge bg-secondary ms-1" th:text="${(claim.city != null and !claim.city.isBlank()) ? (claim.city + ' (' + claim.cityTier.label + ')') : ('City Not Set (' + claim.cityTier.label + ')')}"></span>
                 <span th:if="${claim.demoData}" class="badge bg-dark-subtle text-dark border border-dark-subtle ms-1">Demo Data</span>
             </h3>
             <div class="small text-muted">
@@ -84,6 +84,11 @@
                                    th:value="${line.vendorName}" placeholder="Enter vendor">
                         </div>
                         <div class="col-md-2">
+                            <label class="form-label small fw-semibold">Bill City</label>
+                            <input type="text" name="vendorCity" class="form-control form-control-sm"
+                                   th:value="${line.vendorCity}" placeholder="City on bill">
+                        </div>
+                        <div class="col-md-2">
                             <label class="form-label small fw-semibold">Bill No.</label>
                             <input type="text" name="billNumber" class="form-control form-control-sm" th:value="${line.billNumber}">
                         </div>
@@ -93,7 +98,7 @@
                                    th:classappend="${line.expenseDate == null} ? 'border-warning bg-warning-subtle' : ''"
                                    th:value="${line.expenseDate}">
                         </div>
-                        <div class="col-md-4">
+                        <div class="col-md-2">
                             <label class="form-label small fw-semibold">Category</label>
                             <select name="category" class="form-select form-select-sm">
                                 <option th:each="c : ${categories}" th:value="${c}" th:text="${c.label}" th:selected="${c == line.category}"></option>
@@ -132,11 +137,11 @@
                             <input type="text" name="attendeeNames" class="form-control form-control-sm" th:value="${line.attendeeNames}">
                         </div>
 
-                        <div class="col-md-3">
+                        <div class="col-md-2">
                             <label class="form-label small fw-semibold">Travel Mode</label>
                             <input type="text" name="travelMode" class="form-control form-control-sm" th:value="${line.travelMode}" placeholder="AIR/TRAIN/CAB">
                         </div>
-                        <div class="col-md-3">
+                        <div class="col-md-2">
                             <label class="form-label small fw-semibold">Travel Class</label>
                             <input type="text" name="travelClass" class="form-control form-control-sm" th:value="${line.travelClass}" placeholder="ECONOMY/2AC">
                         </div>
@@ -144,7 +149,11 @@
                             <label class="form-label small fw-semibold">Prior Approval Ref</label>
                             <input type="text" name="priorApprovalRef" class="form-control form-control-sm" th:value="${line.priorApprovalRef}">
                         </div>
-                        <div class="col-md-3 d-flex align-items-end">
+                        <div class="col-md-3">
+                            <label class="form-label small fw-semibold">Guest Name on Bill</label>
+                            <input type="text" name="guestNameOnInvoice" class="form-control form-control-sm" th:value="${line.guestNameOnInvoice}" placeholder="Guest on invoice">
+                        </div>
+                        <div class="col-md-2 d-flex align-items-end">
                             <button type="submit" class="btn btn-primary btn-sm w-100 fw-semibold">Save &amp; Re-Audit</button>
                         </div>
 

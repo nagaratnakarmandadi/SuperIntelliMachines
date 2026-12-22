@@ -33,9 +33,9 @@ public class PdfReportService {
         doc.add(new Paragraph("1. Employee Summary (Claimed vs. Approved)", sectionFont));
         doc.add(new Paragraph(" "));
 
-        PdfPTable summaryTable = new PdfPTable(new float[]{1.2f, 2f, 1.1f, 0.9f, 0.9f, 1.4f, 1.4f, 2f});
+        PdfPTable summaryTable = new PdfPTable(new float[]{1.1f, 1.8f, 1.0f, 0.8f, 0.8f, 1.3f, 1.3f, 1.3f, 1.9f});
         summaryTable.setWidthPercentage(100);
-        addHeaders(summaryTable, headFont, "Emp ID", "Employee", "Month", "Claims", "Flagged", "Claimed (INR)", "Approved (INR)", "Approval Gate");
+        addHeaders(summaryTable, headFont, "Emp ID", "Employee", "Month", "Claims", "Flagged", "Claimed (INR)", "Eligible (INR)", "Approved (INR)", "Approval Gate");
         for (EmployeeMonthlySummary s : summaries) {
             addCell(summaryTable, cellFont, s.getEmployeeId());
             addCell(summaryTable, cellFont, s.getEmployeeName());
@@ -43,6 +43,7 @@ public class PdfReportService {
             addCell(summaryTable, cellFont, String.valueOf(s.getClaimCount()));
             addCell(summaryTable, cellFont, String.valueOf(s.getFlaggedCount()));
             addCell(summaryTable, cellFont, String.valueOf(s.getTotalClaimed()));
+            addCell(summaryTable, cellFont, String.valueOf(s.getTotalEligible()));
             addCell(summaryTable, cellFont, String.valueOf(s.getTotalApproved()));
             addCell(summaryTable, cellFont, s.getApprovalSummary());
         }

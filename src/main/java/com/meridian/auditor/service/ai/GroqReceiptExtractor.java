@@ -128,10 +128,10 @@ public class GroqReceiptExtractor {
         } catch (Exception e) {
             log.warn("Groq extraction via Spring AI failed for {} using model {}: {}. Falling back to offline mode.",
                     filename, model, e.getMessage());
-            return ReceiptExtractionSupport.buildUnreadableOfflineResult(
-                    employeeNote,
-                    "Groq extraction failed — running in offline mode. Please enter unreadable amounts and dates manually."
-            );
+            String msg = e.getMessage() != null && e.getMessage().startsWith("429")
+                    ? "Groq rate limit reached — running in offline mode. Wait ~10s and retry, or enter unreadable amounts and dates manually."
+                    : "Groq extraction failed — running in offline mode. Please enter unreadable amounts and dates manually.";
+            return ReceiptExtractionSupport.buildUnreadableOfflineResult(employeeNote, msg);
         }
     }
 

@@ -28,6 +28,7 @@ public class ExpenseLineItem {
     private ReceiptFile receiptFile;
 
     private String vendorName;
+    private String vendorCity;
     private String billNumber;
     private LocalDate expenseDate;
 
@@ -59,6 +60,7 @@ public class ExpenseLineItem {
     private Boolean isBreakfastMeal = false;
     private Boolean companyGstinPresent = false;
     private Boolean employeeNameOnInvoice = false;
+    private String guestNameOnInvoice;
 
     private Integer attendeeCount;
     private String attendeeNames;

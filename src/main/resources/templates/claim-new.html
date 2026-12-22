@@ -27,20 +27,20 @@
                 <input type="text" name="employeeId" class="form-control" value="EMP-105" required>
             </div>
             <div class="col-md-4">
-                <label class="form-label fw-semibold small">Employee Name *</label>
-                <input type="text" name="employeeName" class="form-control" placeholder="e.g. Priya Nair" required>
+                <label class="form-label fw-semibold small">Employee Name <span class="text-muted fw-normal">(Optional — auto from bill)</span></label>
+                <input type="text" id="employeeNameInput" name="employeeName" class="form-control" placeholder="Leave blank to auto-fill from bill">
             </div>
             <div class="col-md-4">
                 <label class="form-label fw-semibold small">Submission Date *</label>
                 <input type="date" name="submissionDate" class="form-control" th:value="${today}" required>
             </div>
             <div class="col-md-5">
-                <label class="form-label fw-semibold small">Travel / Expense City *</label>
-                <input type="text" name="city" class="form-control" placeholder="e.g. Bengaluru, Jaipur, Indore" required>
+                <label class="form-label fw-semibold small">Travel / Expense City <span class="text-muted fw-normal">(Optional — auto from bill)</span></label>
+                <input type="text" id="cityInput" name="city" class="form-control" placeholder="Leave blank to take city from the receipt">
             </div>
             <div class="col-md-3">
                 <label class="form-label fw-semibold small">Trip Nights</label>
-                <input type="number" name="nightsCount" class="form-control" value="1" min="0">
+                <input type="number" id="nightsCountInput" name="nightsCount" class="form-control" value="1" min="0">
             </div>
             <div class="col-md-4">
                 <label class="form-label fw-semibold small">Trip / Client / Project (P11)</label>
@@ -48,11 +48,17 @@
             </div>
             <div class="col-12">
                 <label class="form-label fw-semibold small">Employee Note (Any Language)</label>
-                <textarea name="employeeNote" class="form-control" rows="2" placeholder="Optional note from WhatsApp/email in English, Hindi, or Telugu..."></textarea>
+                <textarea id="employeeNoteInput" name="employeeNote" class="form-control" rows="2" placeholder="Optional note from WhatsApp/email in English, Hindi, or Telugu..."></textarea>
             </div>
             <div class="col-12">
                 <label class="form-label fw-semibold small">Upload Receipt Photos or PDFs (Multiple Allowed)</label>
-                <input type="file" name="files" class="form-control" multiple accept="image/*,.pdf">
+                <input type="hidden" id="prefetchedExtractionsJson" name="prefetchedExtractionsJson">
+                <div class="input-group">
+                    <input type="file" id="receiptFilesInput" name="files" class="form-control" multiple accept="image/*,.pdf">
+                    <button type="button" id="aiScanBtn" class="btn btn-outline-primary fw-semibold">Scan Bill with AI</button>
+                </div>
+                <div id="aiScanStatus" class="small mt-2 d-none"></div>
+                <div id="aiPreviewCard" class="card bg-body-tertiary border mt-2 p-3 d-none"></div>
             </div>
 
             <div class="col-12 border-top pt-3 mt-3">
@@ -96,5 +102,109 @@
     </div>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+(() => {
+    const fileInput = document.getElementById('receiptFilesInput');
+    const scanBtn = document.getElementById('aiScanBtn');
+    const noteInput = document.getElementById('employeeNoteInput');
+    const empNameInput = document.getElementById('employeeNameInput');
+    const cityInput = document.getElementById('cityInput');
+    const nightsInput = document.getElementById('nightsCountInput');
+    const statusEl = document.getElementById('aiScanStatus');
+    const previewCard = document.getElementById('aiPreviewCard');
+    const prefetchedInput = document.getElementById('prefetchedExtractionsJson');
+
+    [empNameInput, cityInput, nightsInput].forEach(el => {
+        el.addEventListener('input', () => { el.dataset.autofilled = 'false'; el.dataset.touched = 'true'; });
+    });
+
+    function fillField(input, val, checkTouched) {
+        if (val == null || String(val).trim() === '') return;
+        const canFill = (!checkTouched && (input.value.trim() === '' || input.dataset.autofilled === 'true'))
+                || (checkTouched && input.dataset.touched !== 'true');
+        if (canFill) {
+            input.value = val;
+            input.dataset.autofilled = 'true';
+            input.classList.add('border-success', 'bg-success-subtle');
+        }
+    }
+
+    async function runAiPreview() {
+        prefetchedInput.value = '';
+        if (!fileInput.files || fileInput.files.length === 0) return;
+
+        statusEl.className = 'small mt-2 text-primary fw-semibold';
+        statusEl.textContent = 'Reading bill with AI and auto-filling form fields...';
+        previewCard.classList.add('d-none');
+        previewCard.replaceChildren();
+
+        const fd = new FormData();
+        for (const f of fileInput.files) {
+            fd.append('files', f);
+        }
+        if (noteInput.value.trim()) {
+            fd.append('employeeNote', noteInput.value.trim());
+        }
+
+        try {
+            const resp = await fetch('/claims/api/extract-preview', { method: 'POST', body: fd });
+            if (!resp.ok) throw new Error('HTTP ' + resp.status);
+            const data = await resp.json();
+
+            if (data.offlineMode) {
+                statusEl.className = 'alert alert-warning small py-2 px-3 mt-2 mb-0';
+                statusEl.textContent = data.warningMessage || 'Running in offline mode — please enter unreadable dates and amounts manually.';
+                return;
+            }
+
+            if (data.extractedByFileKey) {
+                prefetchedInput.value = JSON.stringify(data.extractedByFileKey);
+            }
+
+            fillField(empNameInput, data.suggestedEmployeeName, false);
+            fillField(cityInput, data.suggestedCity, false);
+            if (data.suggestedNightsCount && data.suggestedNightsCount > 0) {
+                fillField(nightsInput, data.suggestedNightsCount, true);
+            }
+
+            statusEl.className = 'alert alert-success small py-2 px-3 mt-2 mb-0';
+            statusEl.textContent = 'AI extracted receipt data (' + (data.detectedLanguage || 'Detected') + ') and auto-filled matching fields below.';
+
+            if (data.items && data.items.length > 0) {
+                const heading = document.createElement('div');
+                heading.className = 'fw-bold small mb-2';
+                heading.textContent = 'AI Extracted Line Items Preview (' + data.items.length + ')';
+                previewCard.appendChild(heading);
+
+                const list = document.createElement('div');
+                list.className = 'd-flex flex-column gap-2';
+                for (const item of data.items) {
+                    const row = document.createElement('div');
+                    row.className = 'border rounded bg-white p-2 small';
+                    const parts = [
+                        'Vendor: ' + (item.vendorName || 'Needs info'),
+                        item.vendorCity ? ('City: ' + item.vendorCity) : null,
+                        item.billNumber ? ('Bill #: ' + item.billNumber) : null,
+                        'Date: ' + (item.expenseDate || 'Needs info'),
+                        'Category: ' + (item.category || 'OTHER'),
+                        'Total: ' + (item.amountInclGst != null ? ('₹' + item.amountInclGst) : 'Needs info'),
+                        item.guestNameOnInvoice ? ('Guest: ' + item.guestNameOnInvoice) : null
+                    ].filter(Boolean);
+                    row.textContent = parts.join(' • ');
+                    list.appendChild(row);
+                }
+                previewCard.appendChild(list);
+                previewCard.classList.remove('d-none');
+            }
+        } catch (err) {
+            statusEl.className = 'alert alert-warning small py-2 px-3 mt-2 mb-0';
+            statusEl.textContent = 'AI preview unavailable (' + err.message + '). You can still submit the receipt or fill fields manually.';
+        }
+    }
+
+    fileInput.addEventListener('change', runAiPreview);
+    scanBtn.addEventListener('click', runAiPreview);
+})();
+</script>
 </body>
 </html>

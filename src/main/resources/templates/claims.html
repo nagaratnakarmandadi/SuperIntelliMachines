@@ -187,7 +187,13 @@
             <form th:action="@{'/claims/' + ${claim.id} + '/decide'}" method="post" class="d-flex flex-wrap align-items-center gap-2 flex-grow-1">
                 <input type="text" name="reviewerNote" class="form-control form-control-sm" style="max-width: 340px;"
                        th:value="${claim.reviewerNote}" placeholder="Optional note for employee or audit trail...">
-                <button type="submit" name="decision" value="APPROVED" class="btn btn-success btn-sm fw-semibold">Approve</button>
+                <label th:if="${claim.requiresFinanceHead}" class="form-check-label small fw-semibold text-danger d-flex align-items-center gap-1">
+                    <input type="checkbox" class="form-check-input mt-0" name="financeHeadSignoff" value="true">
+                    Finance Head Sign-off (P12)
+                </label>
+                <button type="submit" name="decision" value="APPROVED" class="btn btn-success btn-sm fw-semibold"
+                        th:disabled="${claim.status.name() == 'NEEDS_INFO'}"
+                        th:title="${claim.status.name() == 'NEEDS_INFO'} ? 'Resolve Needs Info items before approving' : 'Approve policy-eligible total'">Approve</button>
                 <button type="submit" name="decision" value="NEEDS_INFO" class="btn btn-warning btn-sm fw-semibold">Request Info</button>
                 <button type="submit" name="decision" value="REJECTED" class="btn btn-danger btn-sm fw-semibold">Reject</button>
             </form>

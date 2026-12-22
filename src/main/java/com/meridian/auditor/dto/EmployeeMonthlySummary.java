@@ -17,6 +17,7 @@ public class EmployeeMonthlySummary {
     private int lineCount;
     private int flaggedCount;
     private BigDecimal totalClaimed;
+    private BigDecimal totalEligible;
     private BigDecimal totalApproved;
     private boolean requiresFinanceHead;
     private String approvalSummary;

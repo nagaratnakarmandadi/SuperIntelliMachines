@@ -17,6 +17,7 @@ public class ExtractedReceiptData {
     @Data
     public static class ExtractedLineItem {
         private String vendorName;
+        private String vendorCity;
         private String billNumber;
         private String expenseDate; // YYYY-MM-DD or null
         private String category = "OTHER";
@@ -31,6 +32,8 @@ public class ExtractedReceiptData {
         private Boolean isBreakfastMeal = false;
         private Boolean companyGstinPresent = false;
         private Boolean employeeNameOnInvoice = false;
+        private String guestNameOnInvoice;
+        private Integer nightsCount;
         private Integer attendeeCount;
         private String attendeeNames;
         private String travelMode;

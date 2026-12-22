@@ -40,8 +40,10 @@ final class ReceiptExtractionSupport {
                 3. If a single bill contains mixed categories (for example, a hotel bill with Room Tariff, Breakfast/Meal, and Alcohol/Beer/Minibar), split them into separate entries in "items".
                 4. Extract BOTH numeric figures ("amountInFigures") and written amount in words converted to a number ("amountInWords") plus the raw words ("amountInWordsText") if printed on the receipt.
                 5. Extract GST breakdown ("amountExclGst", "gstAmount", "amountInclGst") when available.
-                6. For hotel bills, detect if breakfast is included (e.g. CP plan, "Incl. Breakfast", "Complimentary Breakfast"), whether company GSTIN is printed ("companyGstinPresent"), and whether the employee's name is printed ("employeeNameOnInvoice").
-                7. Allowed values for "category": HOTEL, MEALS, CLIENT_MEALS, LOCAL_TRAVEL, INTERCITY_TRAVEL, LAUNDRY, ALCOHOL_TOBACCO_PERSONAL, OTHER.
+                6. For hotel bills, detect if breakfast is included (e.g. CP plan, "Incl. Breakfast", "Complimentary Breakfast"), whether the claiming company's buyer GSTIN is printed ("companyGstinPresent" - ignore the vendor/hotel's own GSTIN), whether a guest/employee name is printed ("employeeNameOnInvoice"), and copy the printed guest/customer name verbatim into "guestNameOnInvoice".
+                7. Extract "vendorCity" strictly from the vendor's printed address on the bill (for example "Hyderabad", "Bengaluru", "Mumbai"). If no city appears on the receipt, set "vendorCity" to null. Never guess it from the note.
+                8. Extract "nightsCount" for hotel bills when stay duration/no. of days or check-in/check-out dates are printed (e.g. 2 for "2 Days"), otherwise null.
+                9. Allowed values for "category": HOTEL, MEALS, CLIENT_MEALS, LOCAL_TRAVEL, INTERCITY_TRAVEL, LAUNDRY, ALCOHOL_TOBACCO_PERSONAL, OTHER.
 
                 Return strictly valid JSON matching this schema:
                 {
@@ -50,6 +52,7 @@ final class ReceiptExtractionSupport {
                   "items": [
                     {
                       "vendorName": "string or null",
+                      "vendorCity": "string or null",
                       "billNumber": "string or null",
                       "expenseDate": "YYYY-MM-DD or null",
                       "category": "HOTEL|MEALS|CLIENT_MEALS|LOCAL_TRAVEL|INTERCITY_TRAVEL|LAUNDRY|ALCOHOL_TOBACCO_PERSONAL|OTHER",
@@ -64,6 +67,8 @@ final class ReceiptExtractionSupport {
                       "isBreakfastMeal": boolean,
                       "companyGstinPresent": boolean,
                       "employeeNameOnInvoice": boolean,
+                      "guestNameOnInvoice": "string or null",
+                      "nightsCount": integer or null,
                       "attendeeCount": integer or null,
                       "attendeeNames": "string or null",
                       "travelMode": "AIR|TRAIN|CAB|AUTO|METRO|OTHER|null",

@@ -48,13 +48,14 @@
                         <th class="text-center">Line Items</th>
                         <th class="text-center">Flagged</th>
                         <th class="text-end">Claimed (₹)</th>
-                        <th class="text-end">Approved (₹)</th>
+                        <th class="text-end">Policy Eligible (₹)</th>
+                        <th class="text-end">Finance Approved (₹)</th>
                         <th>Approval Gate (P12)</th>
                     </tr>
                 </thead>
                 <tbody>
                     <tr th:if="${summaries.isEmpty()}">
-                        <td colspan="9" class="text-center text-muted py-4">No claims recorded yet.</td>
+                        <td colspan="10" class="text-center text-muted py-4">No claims recorded yet.</td>
                     </tr>
                     <tr th:each="s : ${summaries}">
                         <td th:text="${s.employeeId}"></td>
@@ -66,6 +67,7 @@
                             <span class="badge" th:classappend="${s.flaggedCount > 0} ? 'bg-warning text-dark' : 'bg-success'" th:text="${s.flaggedCount}"></span>
                         </td>
                         <td class="text-end">₹<span th:text="${s.totalClaimed}"></span></td>
+                        <td class="text-end text-primary fw-semibold">₹<span th:text="${s.totalEligible}"></span></td>
                         <td class="text-end fw-bold text-success">₹<span th:text="${s.totalApproved}"></span></td>
                         <td>
                             <span class="badge" th:classappend="${s.requiresFinanceHead} ? 'bg-danger' : 'bg-primary'" th:text="${s.approvalSummary}"></span>
@@ -76,6 +78,7 @@
                     <tr>
                         <td colspan="6" class="text-end">Grand Totals:</td>
                         <td class="text-end">₹<span th:text="${grandClaimed}"></span></td>
+                        <td class="text-end text-primary">₹<span th:text="${grandEligible}"></span></td>
                         <td class="text-end text-success">₹<span th:text="${grandApproved}"></span></td>
                         <td></td>
                     </tr>

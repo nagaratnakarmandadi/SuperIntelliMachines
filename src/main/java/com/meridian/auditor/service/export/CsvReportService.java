@@ -14,7 +14,7 @@ public class CsvReportService {
     public byte[] generateCsv(List<EmployeeMonthlySummary> summaries, List<ExpenseClaim> claims) {
         StringBuilder sb = new StringBuilder();
         sb.append("EMPLOYEE SUMMARY\n");
-        sb.append("Employee ID,Employee Name,Month,Claims,Line Items,Flagged Items,Total Claimed (INR),Total Approved (INR),Approval Required\n");
+        sb.append("Employee ID,Employee Name,Month,Claims,Line Items,Flagged Items,Total Claimed (INR),Policy Eligible (INR),Finance Approved (INR),Approval Required\n");
         for (EmployeeMonthlySummary s : summaries) {
             sb.append(csv(s.getEmployeeId())).append(',')
               .append(csv(s.getEmployeeName())).append(',')
@@ -23,6 +23,7 @@ public class CsvReportService {
               .append(s.getLineCount()).append(',')
               .append(s.getFlaggedCount()).append(',')
               .append(s.getTotalClaimed()).append(',')
+              .append(s.getTotalEligible()).append(',')
               .append(s.getTotalApproved()).append(',')
               .append(csv(s.getApprovalSummary())).append('\n');
         }

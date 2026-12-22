@@ -98,6 +98,76 @@ public class ClaimService {
 
     public record DemoReceiptInput(String filename, String contentType, byte[] bytes, ExtractedReceiptData extracted) {}
 
+    public record ReceiptPreviewResponse(
+            boolean offlineMode,
+            String warningMessage,
+            String detectedLanguage,
+            String translatedNote,
+            String suggestedEmployeeName,
+            String suggestedCity,
+            Integer suggestedNightsCount,
+            List<ExtractedLineItem> items,
+            Map<String, ExtractedReceiptData> extractedByFileKey
+    ) {}
+
+    public ReceiptPreviewResponse previewUploads(List<MultipartFile> files, String employeeNote) throws IOException {
+        boolean anyOffline = false;
+        List<String> warnings = new ArrayList<>();
+        String detectedLanguage = null;
+        String translatedNote = null;
+        List<ExtractedLineItem> allItems = new ArrayList<>();
+        Map<String, ExtractedReceiptData> extractedByFileKey = new LinkedHashMap<>();
+
+        if (files != null) {
+            for (MultipartFile file : files) {
+                if (file == null || file.isEmpty()) continue;
+                byte[] bytes = file.getBytes();
+                String originalName = file.getOriginalFilename() != null ? file.getOriginalFilename() : "receipt";
+                ExtractedReceiptData extracted = extractReceipt(bytes, file.getContentType(), originalName, employeeNote);
+                if (extracted.isOfflineMode()) {
+                    anyOffline = true;
+                    if (extracted.getWarningMessage() != null && !extracted.getWarningMessage().isBlank()) {
+                        warnings.add(extracted.getWarningMessage());
+                    }
+                } else {
+                    extractedByFileKey.put(fileCacheKey(originalName, bytes.length), extracted);
+                }
+                if (detectedLanguage == null && extracted.getDetectedLanguage() != null) {
+                    detectedLanguage = extracted.getDetectedLanguage();
+                }
+                if (translatedNote == null && extracted.getTranslatedNote() != null && !extracted.getTranslatedNote().isBlank()) {
+                    translatedNote = extracted.getTranslatedNote();
+                }
+                if (extracted.getItems() != null) {
+                    allItems.addAll(extracted.getItems());
+                }
+            }
+        }
+
+        String suggestedCity = detectCityFromExtractedItems(allItems);
+        String suggestedEmployeeName = detectGuestNameFromExtractedItems(allItems);
+        Integer suggestedNights = detectNightsFromExtractedItems(allItems);
+        String warningMessage = warnings.isEmpty() ? null : String.join(" ", new LinkedHashSet<>(warnings));
+
+        return new ReceiptPreviewResponse(
+                anyOffline,
+                warningMessage,
+                detectedLanguage,
+                translatedNote,
+                suggestedEmployeeName.isEmpty() ? null : suggestedEmployeeName,
+                suggestedCity.isEmpty() ? null : suggestedCity,
+                suggestedNights,
+                allItems,
+                extractedByFileKey
+        );
+    }
+
+    private ExtractedReceiptData extractReceipt(byte[] bytes, String contentType, String filename, String employeeNote) {
+        return groqExtractor.isConfigured()
+                ? groqExtractor.extract(bytes, contentType, filename, employeeNote)
+                : geminiExtractor.extract(bytes, contentType, filename, employeeNote);
+    }
+
     @Transactional
     public ExpenseClaim createClaimFromUploads(
             String employeeId,
@@ -114,15 +184,40 @@ public class ClaimService {
             LocalDate noReceiptDate,
             String noReceiptCategory
     ) throws IOException {
+        return createClaimFromUploads(
+                employeeId, employeeName, businessPurpose, city, submissionDate, nightsCount, employeeNote,
+                files, addNoReceiptItem, noReceiptDesc, noReceiptAmount, noReceiptDate, noReceiptCategory, null
+        );
+    }
+
+    @Transactional
+    public ExpenseClaim createClaimFromUploads(
+            String employeeId,
+            String employeeName,
+            String businessPurpose,
+            String city,
+            LocalDate submissionDate,
+            Integer nightsCount,
+            String employeeNote,
+            List<MultipartFile> files,
+            boolean addNoReceiptItem,
+            String noReceiptDesc,
+            BigDecimal noReceiptAmount,
+            LocalDate noReceiptDate,
+            String noReceiptCategory,
+            String prefetchedExtractionsJson
+    ) throws IOException {
+        Map<String, ExtractedReceiptData> prefetched = parsePrefetchedExtractions(prefetchedExtractionsJson);
         List<DemoReceiptInput> inputs = new ArrayList<>();
         if (files != null) {
             for (MultipartFile file : files) {
                 if (file == null || file.isEmpty()) continue;
                 byte[] bytes = file.getBytes();
                 String originalName = file.getOriginalFilename() != null ? file.getOriginalFilename() : "receipt";
-                ExtractedReceiptData extracted = groqExtractor.isConfigured()
-                        ? groqExtractor.extract(bytes, file.getContentType(), originalName, employeeNote)
-                        : geminiExtractor.extract(bytes, file.getContentType(), originalName, employeeNote);
+                ExtractedReceiptData cached = prefetched.get(fileCacheKey(originalName, bytes.length));
+                ExtractedReceiptData extracted = (cached != null && !cached.isOfflineMode())
+                        ? cached
+                        : extractReceipt(bytes, file.getContentType(), originalName, employeeNote);
                 inputs.add(new DemoReceiptInput(originalName, file.getContentType(), bytes, extracted));
             }
         }
@@ -130,6 +225,24 @@ public class ClaimService {
                 employeeId, employeeName, businessPurpose, city, submissionDate, nightsCount, employeeNote,
                 inputs, false, addNoReceiptItem, noReceiptDesc, noReceiptAmount, noReceiptDate, noReceiptCategory
         );
+    }
+
+    private static String fileCacheKey(String filename, int size) {
+        return (filename != null ? filename : "receipt") + ":" + size;
+    }
+
+    private Map<String, ExtractedReceiptData> parsePrefetchedExtractions(String json) {
+        if (json == null || json.isBlank()) {
+            return Collections.emptyMap();
+        }
+        try {
+            return objectMapper.readValue(
+                    json,
+                    objectMapper.getTypeFactory().constructMapType(LinkedHashMap.class, String.class, ExtractedReceiptData.class)
+            );
+        } catch (Exception e) {
+            return Collections.emptyMap();
+        }
     }
 
     @Transactional
@@ -173,8 +286,8 @@ public class ClaimService {
         Files.createDirectories(uploadDir);
 
         ExpenseClaim claim = new ExpenseClaim();
-        claim.setEmployeeId(employeeId.trim());
-        claim.setEmployeeName(employeeName.trim());
+        claim.setEmployeeId(employeeId != null && !employeeId.isBlank() ? employeeId.trim() : "EMP-AUTO");
+        claim.setEmployeeName(employeeName != null ? employeeName.trim() : "");
         claim.setBusinessPurpose(businessPurpose != null ? businessPurpose.trim() : null);
         claim.setCity(city != null ? city.trim() : "");
         LocalDate subDate = submissionDate != null ? submissionDate : LocalDate.now();
@@ -239,6 +352,23 @@ public class ClaimService {
         if (!translatedNotes.isEmpty()) {
             claim.setTranslatedNote(translatedNotes.get(0));
         }
+        if (claim.getCity().isBlank()) {
+            String detectedCity = detectCityFromLineItems(claim.getLineItems());
+            if (!detectedCity.isEmpty()) {
+                claim.setCity(detectedCity);
+                claim.setCityTier(policyService.resolveCityTier(detectedCity, policyService.getSettings()));
+            }
+        }
+        if (claim.getEmployeeName().isBlank()) {
+            String detectedGuest = detectGuestNameFromLineItems(claim.getLineItems());
+            claim.setEmployeeName(!detectedGuest.isEmpty() ? detectedGuest : claim.getEmployeeId());
+        }
+        if (nightsCount == null || nightsCount <= 1) {
+            Integer detectedNights = detectNightsFromReceipts(receipts);
+            if (detectedNights != null && detectedNights > 1) {
+                claim.setNightsCount(detectedNights);
+            }
+        }
         if (!extractionWarnings.isEmpty()) {
             claim.setExtractionWarning(String.join(" ", extractionWarnings));
         }
@@ -253,6 +383,7 @@ public class ClaimService {
             Long claimId,
             Long lineId,
             String vendorName,
+            String vendorCity,
             String billNumber,
             LocalDate expenseDate,
             ExpenseCategory category,
@@ -264,6 +395,7 @@ public class ClaimService {
             Boolean isBreakfastMeal,
             Boolean companyGstinPresent,
             Boolean employeeNameOnInvoice,
+            String guestNameOnInvoice,
             Integer attendeeCount,
             String attendeeNames,
             String travelMode,
@@ -281,6 +413,7 @@ public class ClaimService {
         for (ExpenseLineItem item : claim.getLineItems()) {
             if (Objects.equals(item.getId(), lineId)) {
                 item.setVendorName(vendorName);
+                item.setVendorCity(vendorCity);
                 item.setBillNumber(billNumber);
                 item.setExpenseDate(expenseDate);
                 if (category != null) item.setCategory(category);
@@ -294,6 +427,7 @@ public class ClaimService {
                 item.setIsBreakfastMeal(Boolean.TRUE.equals(isBreakfastMeal));
                 item.setCompanyGstinPresent(Boolean.TRUE.equals(companyGstinPresent));
                 item.setEmployeeNameOnInvoice(Boolean.TRUE.equals(employeeNameOnInvoice));
+                item.setGuestNameOnInvoice(guestNameOnInvoice);
                 item.setAttendeeCount(attendeeCount);
                 item.setAttendeeNames(attendeeNames);
                 item.setTravelMode(travelMode);
@@ -301,6 +435,9 @@ public class ClaimService {
                 item.setPriorApprovalRef(priorApprovalRef);
                 item.setUnreadableFields(null);
                 item.setUserEdited(true);
+                if ((claim.getCity() == null || claim.getCity().isBlank()) && vendorCity != null && !vendorCity.isBlank()) {
+                    claim.setCity(vendorCity.trim());
+                }
                 break;
             }
         }
@@ -309,15 +446,34 @@ public class ClaimService {
     }
 
     @Transactional
-    public void decideClaim(Long claimId, ClaimStatus newStatus, String reviewerNote) {
-        claimRepository.findByIdWithLineItems(claimId).ifPresent(claim -> {
-            claim.setStatus(newStatus);
-            claim.setReviewerNote(reviewerNote);
-            if (newStatus == ClaimStatus.REJECTED) {
-                claim.setTotalApproved(BigDecimal.ZERO);
+    public String decideClaim(Long claimId, ClaimStatus newStatus, String reviewerNote, boolean financeHeadSignoff) {
+        ExpenseClaim claim = claimRepository.findByIdWithLineItems(claimId).orElse(null);
+        if (claim == null) {
+            return "Claim #" + claimId + " not found.";
+        }
+        if (newStatus == ClaimStatus.APPROVED) {
+            boolean hasNeedsInfo = claim.getLineItems().stream()
+                    .anyMatch(l -> l.getAuditOutcome() == AuditOutcome.NEEDS_INFO);
+            if (hasNeedsInfo) {
+                return "Cannot approve Claim #" + claimId + " while line items are marked Needs info. Resolve them on Inspect & Edit Receipts or click Request Info / Reject.";
+            }
+            if (claim.isRequiresFinanceHead() && !financeHeadSignoff) {
+                return "Claim #" + claimId + " exceeds the ₹25,000/month cap (P12). Check 'Finance Head Sign-off' before approving.";
+            }
+        }
+        claim.setStatus(newStatus);
+        claim.setReviewerNote(reviewerNote);
+        if (newStatus == ClaimStatus.REJECTED) {
+            claim.setTotalApproved(BigDecimal.ZERO);
+            for (ExpenseLineItem l : claim.getLineItems()) {
+                l.setApprovedAmount(BigDecimal.ZERO);
             }
             claimRepository.save(claim);
-        });
+            auditEngine.auditAllClaims();
+            return null;
+        }
+        claimRepository.save(claim);
+        return null;
     }
 
     @Transactional
@@ -334,7 +490,7 @@ public class ClaimService {
             String key = c.getEmployeeId() + "|" + c.getClaimMonth();
             EmployeeMonthlySummary summary = map.computeIfAbsent(key, k -> new EmployeeMonthlySummary(
                     c.getEmployeeId(), c.getEmployeeName(), c.getClaimMonth(),
-                    0, 0, 0, BigDecimal.ZERO, BigDecimal.ZERO, false, ""
+                    0, 0, 0, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, false, ""
             ));
             summary.setClaimCount(summary.getClaimCount() + 1);
             summary.setLineCount(summary.getLineCount() + c.getLineItems().size());
@@ -343,7 +499,13 @@ public class ClaimService {
                     .count();
             summary.setFlaggedCount(summary.getFlaggedCount() + (int) flagged);
             summary.setTotalClaimed(summary.getTotalClaimed().add(c.getTotalClaimed() != null ? c.getTotalClaimed() : BigDecimal.ZERO));
-            summary.setTotalApproved(summary.getTotalApproved().add(c.getTotalApproved() != null ? c.getTotalApproved() : BigDecimal.ZERO));
+            BigDecimal eligible = (c.getStatus() == ClaimStatus.REJECTED || c.getTotalApproved() == null)
+                    ? BigDecimal.ZERO
+                    : c.getTotalApproved();
+            summary.setTotalEligible(summary.getTotalEligible().add(eligible));
+            if (c.getStatus() == ClaimStatus.APPROVED && c.getTotalApproved() != null) {
+                summary.setTotalApproved(summary.getTotalApproved().add(c.getTotalApproved()));
+            }
             if (c.isRequiresFinanceHead()) {
                 summary.setRequiresFinanceHead(true);
             }
@@ -360,6 +522,7 @@ public class ClaimService {
         item.setClaim(claim);
         item.setReceiptFile(rf);
         item.setVendorName(dto.getVendorName());
+        item.setVendorCity(dto.getVendorCity());
         item.setBillNumber(dto.getBillNumber());
         if (dto.getExpenseDate() != null && !dto.getExpenseDate().isBlank()) {
             try {
@@ -379,6 +542,7 @@ public class ClaimService {
         item.setIsBreakfastMeal(Boolean.TRUE.equals(dto.getIsBreakfastMeal()));
         item.setCompanyGstinPresent(Boolean.TRUE.equals(dto.getCompanyGstinPresent()));
         item.setEmployeeNameOnInvoice(Boolean.TRUE.equals(dto.getEmployeeNameOnInvoice()));
+        item.setGuestNameOnInvoice(dto.getGuestNameOnInvoice());
         item.setAttendeeCount(dto.getAttendeeCount());
         item.setAttendeeNames(dto.getAttendeeNames());
         item.setTravelMode(dto.getTravelMode());
@@ -390,6 +554,78 @@ public class ClaimService {
             item.setUnreadableFields(String.join(", ", dto.getUnreadableFields()));
         }
         return item;
+    }
+
+    private String detectCityFromLineItems(List<ExpenseLineItem> items) {
+        String fallback = "";
+        for (ExpenseLineItem item : items) {
+            if (item.getVendorCity() != null && !item.getVendorCity().isBlank()) {
+                String trimmed = item.getVendorCity().trim();
+                if (item.getCategory() != ExpenseCategory.INTERCITY_TRAVEL) {
+                    return trimmed;
+                }
+                if (fallback.isEmpty()) {
+                    fallback = trimmed;
+                }
+            }
+        }
+        return fallback;
+    }
+
+    private String detectGuestNameFromLineItems(List<ExpenseLineItem> items) {
+        for (ExpenseLineItem item : items) {
+            if (item.getGuestNameOnInvoice() != null && !item.getGuestNameOnInvoice().isBlank()) {
+                return item.getGuestNameOnInvoice().trim();
+            }
+        }
+        return "";
+    }
+
+    private Integer detectNightsFromReceipts(List<DemoReceiptInput> receipts) {
+        if (receipts == null) return null;
+        for (DemoReceiptInput input : receipts) {
+            if (input.extracted() == null || input.extracted().getItems() == null) continue;
+            for (ExtractedLineItem dto : input.extracted().getItems()) {
+                if (dto.getNightsCount() != null && dto.getNightsCount() > 0) {
+                    return dto.getNightsCount();
+                }
+            }
+        }
+        return null;
+    }
+
+    private String detectCityFromExtractedItems(List<ExtractedLineItem> items) {
+        String fallback = "";
+        for (ExtractedLineItem item : items) {
+            if (item.getVendorCity() != null && !item.getVendorCity().isBlank()) {
+                String trimmed = item.getVendorCity().trim();
+                if (!"INTERCITY_TRAVEL".equalsIgnoreCase(item.getCategory())) {
+                    return trimmed;
+                }
+                if (fallback.isEmpty()) {
+                    fallback = trimmed;
+                }
+            }
+        }
+        return fallback;
+    }
+
+    private String detectGuestNameFromExtractedItems(List<ExtractedLineItem> items) {
+        for (ExtractedLineItem item : items) {
+            if (item.getGuestNameOnInvoice() != null && !item.getGuestNameOnInvoice().isBlank()) {
+                return item.getGuestNameOnInvoice().trim();
+            }
+        }
+        return "";
+    }
+
+    private Integer detectNightsFromExtractedItems(List<ExtractedLineItem> items) {
+        for (ExtractedLineItem item : items) {
+            if (item.getNightsCount() != null && item.getNightsCount() > 0) {
+                return item.getNightsCount();
+            }
+        }
+        return null;
     }
 
     private ExpenseCategory parseCategory(String raw) {

@@ -77,12 +77,20 @@ public class ClaimController {
         return "claim-new";
     }
 
+    @PostMapping("/claims/api/extract-preview")
+    @ResponseBody
+    public ClaimService.ReceiptPreviewResponse previewExtraction(
+            @RequestParam(value = "files", required = false) List<MultipartFile> files,
+            @RequestParam(required = false) String employeeNote) throws Exception {
+        return claimService.previewUploads(files, employeeNote);
+    }
+
     @PostMapping("/claims/upload")
     public String uploadClaim(
             @RequestParam String employeeId,
-            @RequestParam String employeeName,
+            @RequestParam(required = false) String employeeName,
             @RequestParam(required = false) String businessPurpose,
-            @RequestParam String city,
+            @RequestParam(required = false) String city,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate submissionDate,
             @RequestParam(required = false, defaultValue = "1") Integer nightsCount,
             @RequestParam(required = false) String employeeNote,
@@ -92,12 +100,14 @@ public class ClaimController {
             @RequestParam(required = false) BigDecimal noReceiptAmount,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate noReceiptDate,
             @RequestParam(required = false) String noReceiptCategory,
+            @RequestParam(required = false) String prefetchedExtractionsJson,
             RedirectAttributes redirectAttributes) {
         try {
             ExpenseClaim saved = claimService.createClaimFromUploads(
                     employeeId, employeeName, businessPurpose, city,
                     submissionDate, nightsCount, employeeNote, files,
-                    addNoReceiptItem, noReceiptDesc, noReceiptAmount, noReceiptDate, noReceiptCategory
+                    addNoReceiptItem, noReceiptDesc, noReceiptAmount, noReceiptDate, noReceiptCategory,
+                    prefetchedExtractionsJson
             );
             redirectAttributes.addFlashAttribute("success", "Receipts extracted and audited against Meridian policy.");
             return "redirect:/claims/" + saved.getId();
@@ -124,6 +134,7 @@ public class ClaimController {
             @PathVariable Long claimId,
             @PathVariable Long lineId,
             @RequestParam(required = false) String vendorName,
+            @RequestParam(required = false) String vendorCity,
             @RequestParam(required = false) String billNumber,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate expenseDate,
             @RequestParam(required = false) ExpenseCategory category,
@@ -135,6 +146,7 @@ public class ClaimController {
             @RequestParam(required = false, defaultValue = "false") Boolean isBreakfastMeal,
             @RequestParam(required = false, defaultValue = "false") Boolean companyGstinPresent,
             @RequestParam(required = false, defaultValue = "false") Boolean employeeNameOnInvoice,
+            @RequestParam(required = false) String guestNameOnInvoice,
             @RequestParam(required = false) Integer attendeeCount,
             @RequestParam(required = false) String attendeeNames,
             @RequestParam(required = false) String travelMode,
@@ -143,9 +155,9 @@ public class ClaimController {
             @RequestParam(required = false) String businessPurpose,
             RedirectAttributes redirectAttributes) {
         claimService.updateLineItem(
-                claimId, lineId, vendorName, billNumber, expenseDate, category, description,
+                claimId, lineId, vendorName, vendorCity, billNumber, expenseDate, category, description,
                 amountExclGst, gstAmount, amountInclGst, includesBreakfast, isBreakfastMeal,
-                companyGstinPresent, employeeNameOnInvoice, attendeeCount, attendeeNames,
+                companyGstinPresent, employeeNameOnInvoice, guestNameOnInvoice, attendeeCount, attendeeNames,
                 travelMode, travelClass, priorApprovalRef, businessPurpose
         );
         redirectAttributes.addFlashAttribute("success", "Line item updated and policy audit re-run across all month claims.");
@@ -157,9 +169,14 @@ public class ClaimController {
             @PathVariable Long id,
             @RequestParam ClaimStatus decision,
             @RequestParam(required = false) String reviewerNote,
+            @RequestParam(required = false, defaultValue = "false") boolean financeHeadSignoff,
             RedirectAttributes redirectAttributes) {
-        claimService.decideClaim(id, decision, reviewerNote);
-        redirectAttributes.addFlashAttribute("success", "Claim #" + id + " marked as " + decision.getLabel() + ".");
+        String error = claimService.decideClaim(id, decision, reviewerNote, financeHeadSignoff);
+        if (error != null) {
+            redirectAttributes.addFlashAttribute("error", error);
+        } else {
+            redirectAttributes.addFlashAttribute("success", "Claim #" + id + " marked as " + decision.getLabel() + ".");
+        }
         return "redirect:/claims";
     }
 

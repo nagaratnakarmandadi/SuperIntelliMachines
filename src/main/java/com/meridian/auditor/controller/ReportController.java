@@ -40,6 +40,9 @@ public class ReportController {
         BigDecimal grandClaimed = summaries.stream()
                 .map(EmployeeMonthlySummary::getTotalClaimed)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal grandEligible = summaries.stream()
+                .map(EmployeeMonthlySummary::getTotalEligible)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal grandApproved = summaries.stream()
                 .map(EmployeeMonthlySummary::getTotalApproved)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -48,6 +51,7 @@ public class ReportController {
         model.addAttribute("months", claimService.getAvailableMonths());
         model.addAttribute("selectedMonth", month != null ? month : "");
         model.addAttribute("grandClaimed", grandClaimed);
+        model.addAttribute("grandEligible", grandEligible);
         model.addAttribute("grandApproved", grandApproved);
         return "reports";
     }
