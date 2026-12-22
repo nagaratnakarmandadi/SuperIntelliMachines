@@ -12,9 +12,11 @@ AI-assisted receipt extraction paired with a deterministic, editable policy audi
 
 ## Running Locally
 
+By default, the app runs with a file-backed **H2** database (`./data/auditor-db`) so no database server setup is needed.
+
 ```bash
 # Optional: set your Gemini key for live OCR & multilingual translation
-# Without it, the app runs in offline/demo fallback mode
+# Without it, the app runs in offline mode (prompts manual entry for unreadable fields)
 export GEMINI_API_KEY=your_key_here
 
 ./mvnw spring-boot:run
@@ -22,6 +24,15 @@ export GEMINI_API_KEY=your_key_here
 On Windows PowerShell:
 ```powershell
 $env:GEMINI_API_KEY="your_key_here"
+.\mvnw.cmd spring-boot:run
+```
+
+### Optional: Run with MySQL Instead of H2
+Ensure MySQL 8 is running on `localhost:3306`, then activate the `mysql` profile:
+```powershell
+$env:SPRING_PROFILES_ACTIVE="mysql"
+$env:DB_USERNAME="root"
+$env:DB_PASSWORD="your_mysql_password"
 .\mvnw.cmd spring-boot:run
 ```
 Open `http://localhost:8080`. Click **Load 12-Receipt Demo Pack** on the Review Queue or upload files from `sample-receipts/`.

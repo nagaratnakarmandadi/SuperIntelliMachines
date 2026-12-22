@@ -1,7 +1,7 @@
 # Meridian Expense Claim Auditor — Team Ownership & Collaboration Guide
 
 **Repository:** `https://github.com/nagaratnakarmandadi/SuperIntelliMachines`  
-**Stack:** Java 21, Spring Boot 3.5.13, Spring Data JPA + H2, Thymeleaf, Bootstrap 5, Apache PDFBox, OpenPDF, Gemini Multimodal API  
+**Stack:** Java 21, Spring Boot 3.5.13, Spring Data JPA + H2 (default) / MySQL 8 (`mysql` profile), Thymeleaf, Bootstrap 5, Apache PDFBox, OpenPDF, Gemini Multimodal API  
 **Golden Rule:** **AI only reads receipts and translates notes. Java makes every policy decision.**
 
 ---
@@ -49,7 +49,7 @@ PdfReportService         Inline edit + Re-audit + 1-tap Approve/Reject/Needs Inf
   * `src/main/java/com/meridian/auditor/repository/*` (coordinate before changing!)
   * `src/main/java/com/meridian/auditor/entity/*` (shared — see Section 3!)
 * **How It Works (Plain English):**
-  * `ClaimController` receives uploaded photos/PDFs and sends them to `ClaimService`, which saves files under `./uploads`, calls Member 2's extractor, stores the extracted `ExpenseLineItem`s in H2, and triggers Member 3's `PolicyAuditEngine`.
+  * `ClaimController` receives uploaded photos/PDFs and sends them to `ClaimService`, which saves files under `./uploads`, calls Member 2's extractor, stores the extracted `ExpenseLineItem`s in the database (H2 by default, or MySQL with the `mysql` profile), and triggers Member 3's `PolicyAuditEngine`.
   * `PolicyController` saves updated limits or custom rules and re-runs the audit across all claims.
   * `ReportController` aggregates per-employee totals via `ClaimService.getMonthlySummaries` and calls `CsvReportService` / `PdfReportService` (OpenPDF) to stream downloadable reports.
 * **What Is Finished:**
@@ -180,7 +180,7 @@ Be upfront about these before demo day:
    * Currently there are **7 tests total**: 6 unit tests in `PolicyAuditEngineTest` and 1 end-to-end integration test in `AuditorIntegrationTest`.
    * There are **no unit tests yet** for `GeminiReceiptExtractor`, `CsvReportService`, `PdfReportService`, `PolicyService`, or `ClaimController` error handling.
 5. **Re-Audit Runs Globally Across All DB Rows:**
-   * `PolicyAuditEngine.auditAllClaims()` loads all claims in the H2 database on every edit/rule change. This is fast and ensures month-wide duplicate & daily-cap accuracy for a 200-person demo, though for thousands of claims later it should be scoped by `claimMonth`.
+   * `PolicyAuditEngine.auditAllClaims()` loads all claims in the database on every edit/rule change. This is fast and ensures month-wide duplicate & daily-cap accuracy for a 200-person demo, though for thousands of claims later it should be scoped by `claimMonth`.
 6. **No Login / Auth / Payment / ERP:**
    * Intentionally omitted per Track 3 ("Not needed: login, actual payment, ERP integration, tax filing").
 
