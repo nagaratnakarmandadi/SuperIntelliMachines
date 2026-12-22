@@ -1,0 +1,16 @@
+target/
+.mvn/wrapper/maven-wrapper.jar
+data/
+uploads/
+.env
+.env.*
+!.env.example
+.idea/
+*.iml
+.vscode/
+.settings/
+.project
+.classpath
+.DS_Store
+Thumbs.db
+*.log

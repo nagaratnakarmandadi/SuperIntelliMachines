@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Claim Extraction Review | Meridian Expense Auditor</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+</head>
+<body class="bg-light">
+<div th:replace="~{fragments/nav :: navbar('claims')}"></div>
+
+<div class="container-fluid px-4 py-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+            <h3 class="fw-bold mb-0">
+                Claim #<span th:text="${claim.id}">1</span> — <span th:text="${claim.employeeName}">Employee</span>
+                <span class="badge bg-secondary ms-1" th:text="${claim.city + ' (' + claim.cityTier.label + ')'}"></span>
+            </h3>
+            <div class="small text-muted">
+                Purpose: <strong th:text="${claim.businessPurpose}"></strong> •
+                Submitted: <span th:text="${claim.submissionDate}"></span> •
+                Claimed: <strong>₹<span th:text="${claim.totalClaimed}"></span></strong> •
+                Policy Eligible: <strong class="text-success">₹<span th:text="${claim.totalApproved}"></span></strong>
+            </div>
+        </div>
+        <a href="/claims" class="btn btn-outline-secondary btn-sm">Back to Review Queue</a>
+    </div>
+
+    <div th:if="${success}" class="alert alert-success" th:text="${success}"></div>
+
+    <div class="row g-4">
+        <!-- Left: Uploaded Receipt Previews -->
+        <div class="col-lg-5">
+            <div class="card border-0 shadow-sm p-3">
+                <h6 class="fw-bold mb-3">Original Receipt Previews (<span th:text="${claim.receipts.size()}">0</span>)</h6>
+                <div th:if="${claim.receipts.isEmpty()}" class="text-muted small">No files attached (manual no-receipt claim).</div>
+                <div th:each="rf : ${claim.receipts}" class="mb-4 border rounded p-2 bg-white">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <span class="fw-semibold small" th:text="${rf.originalFilename}">file</span>
+                        <span class="badge bg-info-subtle text-dark" th:text="${rf.detectedLanguage}">Lang</span>
+                    </div>
+                    <img th:if="${rf.contentType != null and rf.contentType.startsWith('image/')}"
+                         th:src="@{'/uploads/' + ${rf.storedFilename}}"
+                         class="img-fluid rounded border" alt="Receipt Preview">
+                    <embed th:if="${rf.contentType != null and rf.contentType.contains('pdf')}"
+                           th:src="@{'/uploads/' + ${rf.storedFilename}}"
+                           type="application/pdf" width="100%" height="260px" class="rounded border"/>
+                    <div class="mt-1">
+                        <a th:href="@{'/uploads/' + ${rf.storedFilename}}" target="_blank" class="small">Open full file ↗</a>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Right: Editable Extracted Line Items -->
+        <div class="col-lg-7">
+            <div th:each="line : ${claim.lineItems}" class="card border-0 shadow-sm p-3 mb-3"
+                 th:classappend="${line.auditOutcome.name() == 'NEEDS_INFO'} ? 'border-start border-4 border-info' : ''">
+                <div class="d-flex justify-content-between align-items-start mb-2">
+                    <div>
+                        <span class="badge"
+                              th:classappend="${line.auditOutcome.name() == 'WITHIN_POLICY'} ? 'bg-success' : (${line.auditOutcome.name() == 'OVER_LIMIT'} ? 'bg-warning text-dark' : (${line.auditOutcome.name() == 'NEEDS_INFO'} ? 'bg-info text-dark' : (${line.auditOutcome.name() == 'POSSIBLE_DUPLICATE'} ? 'text-white' : 'bg-danger')))"
+                              th:style="${line.auditOutcome.name() == 'POSSIBLE_DUPLICATE'} ? 'background-color:#7c3aed' : ''"
+                              th:text="${line.auditOutcome.label}">Outcome</span>
+                        <span class="small fw-semibold ms-2" th:text="${line.auditReason}"></span>
+                    </div>
+                    <span class="small text-muted">Eligible: <strong class="text-success">₹<span th:text="${line.approvedAmount}"></span></strong></span>
+                </div>
+
+                <form th:action="@{'/claims/' + ${claim.id} + '/lines/' + ${line.id} + '/update'}" method="post">
+                    <div class="row g-2">
+                        <div class="col-md-4">
+                            <label class="form-label small fw-semibold">Vendor</label>
+                            <input type="text" name="vendorName" class="form-control form-control-sm" th:value="${line.vendorName}">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-semibold">Bill No.</label>
+                            <input type="text" name="billNumber" class="form-control form-control-sm" th:value="${line.billNumber}">
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small fw-semibold">Date</label>
+                            <input type="date" name="expenseDate" class="form-control form-control-sm" th:value="${line.expenseDate}">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-semibold">Category</label>
+                            <select name="category" class="form-select form-select-sm">
+                                <option th:each="c : ${categories}" th:value="${c}" th:text="${c.label}" th:selected="${c == line.category}"></option>
+                            </select>
+                        </div>
+
+                        <div class="col-md-3">
+                            <label class="form-label small fw-semibold">Excl. GST (₹)</label>
+                            <input type="number" step="0.01" name="amountExclGst" class="form-control form-control-sm" th:value="${line.amountExclGst}">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-semibold">GST (₹)</label>
+                            <input type="number" step="0.01" name="gstAmount" class="form-control form-control-sm" th:value="${line.gstAmount}">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-semibold">Total Incl. GST (₹)</label>
+                            <input type="number" step="0.01" name="amountInclGst" class="form-control form-control-sm" th:value="${line.amountInclGst}">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-semibold">Purpose (Claim)</label>
+                            <input type="text" name="businessPurpose" class="form-control form-control-sm" th:value="${claim.businessPurpose}">
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label small fw-semibold">Description</label>
+                            <input type="text" name="description" class="form-control form-control-sm" th:value="${line.description}">
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small fw-semibold">Attendees</label>
+                            <input type="number" name="attendeeCount" class="form-control form-control-sm" th:value="${line.attendeeCount}">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-semibold">Attendee Names</label>
+                            <input type="text" name="attendeeNames" class="form-control form-control-sm" th:value="${line.attendeeNames}">
+                        </div>
+
+                        <div class="col-md-3">
+                            <label class="form-label small fw-semibold">Travel Mode</label>
+                            <input type="text" name="travelMode" class="form-control form-control-sm" th:value="${line.travelMode}" placeholder="AIR/TRAIN/CAB">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-semibold">Travel Class</label>
+                            <input type="text" name="travelClass" class="form-control form-control-sm" th:value="${line.travelClass}" placeholder="ECONOMY/2AC">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-semibold">Prior Approval Ref</label>
+                            <input type="text" name="priorApprovalRef" class="form-control form-control-sm" th:value="${line.priorApprovalRef}">
+                        </div>
+                        <div class="col-md-3 d-flex align-items-end">
+                            <button type="submit" class="btn btn-primary btn-sm w-100 fw-semibold">Save &amp; Re-Audit</button>
+                        </div>
+
+                        <div class="col-12 d-flex flex-wrap gap-3 pt-1 small">
+                            <label class="form-check-label">
+                                <input type="checkbox" class="form-check-input" name="includesBreakfast" value="true" th:checked="${line.includesBreakfast}"> Hotel incl. breakfast
+                            </label>
+                            <label class="form-check-label">
+                                <input type="checkbox" class="form-check-input" name="isBreakfastMeal" value="true" th:checked="${line.isBreakfastMeal}"> Is breakfast meal
+                            </label>
+                            <label class="form-check-label">
+                                <input type="checkbox" class="form-check-input" name="companyGstinPresent" value="true" th:checked="${line.companyGstinPresent}"> Company GSTIN present
+                            </label>
+                            <label class="form-check-label">
+                                <input type="checkbox" class="form-check-input" name="employeeNameOnInvoice" value="true" th:checked="${line.employeeNameOnInvoice}"> Employee name on invoice
+                            </label>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>

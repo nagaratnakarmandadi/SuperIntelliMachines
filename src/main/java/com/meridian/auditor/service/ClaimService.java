@@ -1,0 +1,339 @@
+package com.meridian.auditor.service;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.meridian.auditor.dto.EmployeeMonthlySummary;
+import com.meridian.auditor.dto.ExtractedReceiptData;
+import com.meridian.auditor.dto.ExtractedReceiptData.ExtractedLineItem;
+import com.meridian.auditor.entity.*;
+import com.meridian.auditor.repository.ExpenseClaimRepository;
+import com.meridian.auditor.repository.ExpenseLineItemRepository;
+import com.meridian.auditor.repository.ReceiptFileRepository;
+import com.meridian.auditor.service.ai.GeminiReceiptExtractor;
+import com.meridian.auditor.service.policy.PolicyAuditEngine;
+import com.meridian.auditor.service.policy.PolicyService;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.security.MessageDigest;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+
+@Service
+public class ClaimService {
+
+    private final ExpenseClaimRepository claimRepository;
+    private final ExpenseLineItemRepository lineItemRepository;
+    private final ReceiptFileRepository receiptFileRepository;
+    private final GeminiReceiptExtractor extractor;
+    private final PolicyAuditEngine auditEngine;
+    private final PolicyService policyService;
+    private final ObjectMapper objectMapper;
+    private final Path uploadDir;
+
+    public ClaimService(
+            ExpenseClaimRepository claimRepository,
+            ExpenseLineItemRepository lineItemRepository,
+            ReceiptFileRepository receiptFileRepository,
+            GeminiReceiptExtractor extractor,
+            PolicyAuditEngine auditEngine,
+            PolicyService policyService,
+            ObjectMapper objectMapper,
+            @Value("${auditor.upload-dir:./uploads}") String uploadDirStr) {
+        this.claimRepository = claimRepository;
+        this.lineItemRepository = lineItemRepository;
+        this.receiptFileRepository = receiptFileRepository;
+        this.extractor = extractor;
+        this.auditEngine = auditEngine;
+        this.policyService = policyService;
+        this.objectMapper = objectMapper;
+        this.uploadDir = Paths.get(uploadDirStr).toAbsolutePath().normalize();
+    }
+
+    public List<ExpenseClaim> getClaims(String monthFilter, ClaimStatus statusFilter) {
+        List<ExpenseClaim> claims = (monthFilter != null && !monthFilter.isBlank())
+                ? claimRepository.findByClaimMonthWithLineItems(monthFilter.trim())
+                : claimRepository.findAllWithLineItems();
+        if (statusFilter != null) {
+            return claims.stream().filter(c -> c.getStatus() == statusFilter).toList();
+        }
+        return claims;
+    }
+
+    public ExpenseClaim getClaim(Long id) {
+        return claimRepository.findByIdWithLineItems(id).orElse(null);
+    }
+
+    public List<String> getAvailableMonths() {
+        return claimRepository.findDistinctMonths();
+    }
+
+    public Path resolveReceiptPath(String storedFilename) {
+        if (storedFilename == null || storedFilename.isBlank() || storedFilename.contains("..")) {
+            return null;
+        }
+        Path candidate = uploadDir.resolve(storedFilename).normalize();
+        if (!candidate.startsWith(uploadDir) || !Files.exists(candidate)) {
+            return null;
+        }
+        return candidate;
+    }
+
+    @Transactional
+    public ExpenseClaim createClaimFromUploads(
+            String employeeId,
+            String employeeName,
+            String businessPurpose,
+            String city,
+            LocalDate submissionDate,
+            Integer nightsCount,
+            String employeeNote,
+            List<MultipartFile> files,
+            boolean addNoReceiptItem,
+            String noReceiptDesc,
+            BigDecimal noReceiptAmount,
+            LocalDate noReceiptDate,
+            String noReceiptCategory
+    ) throws IOException {
+        Files.createDirectories(uploadDir);
+
+        ExpenseClaim claim = new ExpenseClaim();
+        claim.setEmployeeId(employeeId.trim());
+        claim.setEmployeeName(employeeName.trim());
+        claim.setBusinessPurpose(businessPurpose != null ? businessPurpose.trim() : null);
+        claim.setCity(city != null ? city.trim() : "");
+        LocalDate subDate = submissionDate != null ? submissionDate : LocalDate.now();
+        claim.setSubmissionDate(subDate);
+        claim.setClaimMonth(subDate.format(DateTimeFormatter.ofPattern("yyyy-MM")));
+        claim.setNightsCount(nightsCount != null && nightsCount > 0 ? nightsCount : 1);
+        claim.setEmployeeNote(employeeNote);
+        claim.setCityTier(policyService.resolveCityTier(city, policyService.getSettings()));
+
+        List<String> translatedNotes = new ArrayList<>();
+
+        if (files != null) {
+            for (MultipartFile file : files) {
+                if (file == null || file.isEmpty()) continue;
+
+                byte[] bytes = file.getBytes();
+                String originalName = file.getOriginalFilename() != null ? file.getOriginalFilename() : "receipt";
+                String storedName = UUID.randomUUID() + "_" + originalName.replaceAll("[^a-zA-Z0-9._-]", "_");
+                Files.write(uploadDir.resolve(storedName), bytes);
+
+                ReceiptFile rf = new ReceiptFile();
+                rf.setClaim(claim);
+                rf.setOriginalFilename(originalName);
+                rf.setStoredFilename(storedName);
+                rf.setContentType(file.getContentType());
+                rf.setSha256Hash(sha256(bytes));
+
+                ExtractedReceiptData extracted = extractor.extract(bytes, file.getContentType(), originalName, employeeNote);
+                rf.setDetectedLanguage(extracted.getDetectedLanguage());
+                rf.setRawAiJson(objectMapper.writeValueAsString(extracted));
+                if (extracted.getTranslatedNote() != null && !extracted.getTranslatedNote().isBlank()) {
+                    translatedNotes.add(extracted.getTranslatedNote());
+                }
+                claim.getReceipts().add(rf);
+
+                for (ExtractedLineItem dto : extracted.getItems()) {
+                    claim.getLineItems().add(toEntity(claim, rf, dto));
+                }
+            }
+        }
+
+        if (addNoReceiptItem && (noReceiptAmount != null || (noReceiptDesc != null && !noReceiptDesc.isBlank()))) {
+            ExpenseLineItem manual = new ExpenseLineItem();
+            manual.setClaim(claim);
+            manual.setHasReceipt(false);
+            manual.setVendorName("Cash / No Receipt Expense");
+            manual.setDescription(noReceiptDesc);
+            manual.setExpenseDate(noReceiptDate != null ? noReceiptDate : subDate);
+            manual.setAmountInclGst(noReceiptAmount);
+            manual.setAmountInFigures(noReceiptAmount);
+            manual.setCategory(parseCategory(noReceiptCategory));
+            claim.getLineItems().add(manual);
+        }
+
+        if (!translatedNotes.isEmpty()) {
+            claim.setTranslatedNote(translatedNotes.get(0));
+        }
+
+        ExpenseClaim saved = claimRepository.save(claim);
+        auditEngine.auditAllClaims();
+        return saved;
+    }
+
+    @Transactional
+    public void updateLineItem(
+            Long claimId,
+            Long lineId,
+            String vendorName,
+            String billNumber,
+            LocalDate expenseDate,
+            ExpenseCategory category,
+            String description,
+            BigDecimal amountExclGst,
+            BigDecimal gstAmount,
+            BigDecimal amountInclGst,
+            Boolean includesBreakfast,
+            Boolean isBreakfastMeal,
+            Boolean companyGstinPresent,
+            Boolean employeeNameOnInvoice,
+            Integer attendeeCount,
+            String attendeeNames,
+            String travelMode,
+            String travelClass,
+            String priorApprovalRef,
+            String businessPurpose
+    ) {
+        ExpenseClaim claim = claimRepository.findByIdWithLineItems(claimId).orElse(null);
+        if (claim == null) return;
+
+        if (businessPurpose != null && !businessPurpose.isBlank()) {
+            claim.setBusinessPurpose(businessPurpose.trim());
+        }
+
+        for (ExpenseLineItem item : claim.getLineItems()) {
+            if (Objects.equals(item.getId(), lineId)) {
+                item.setVendorName(vendorName);
+                item.setBillNumber(billNumber);
+                item.setExpenseDate(expenseDate);
+                if (category != null) item.setCategory(category);
+                item.setDescription(description);
+                item.setAmountExclGst(amountExclGst);
+                item.setGstAmount(gstAmount);
+                item.setAmountInclGst(amountInclGst);
+                item.setAmountInFigures(amountInclGst);
+                item.setAmountInWords(null); // Resolved via finance edit
+                item.setIncludesBreakfast(Boolean.TRUE.equals(includesBreakfast));
+                item.setIsBreakfastMeal(Boolean.TRUE.equals(isBreakfastMeal));
+                item.setCompanyGstinPresent(Boolean.TRUE.equals(companyGstinPresent));
+                item.setEmployeeNameOnInvoice(Boolean.TRUE.equals(employeeNameOnInvoice));
+                item.setAttendeeCount(attendeeCount);
+                item.setAttendeeNames(attendeeNames);
+                item.setTravelMode(travelMode);
+                item.setTravelClass(travelClass);
+                item.setPriorApprovalRef(priorApprovalRef);
+                item.setUnreadableFields(null);
+                item.setUserEdited(true);
+                break;
+            }
+        }
+        claimRepository.save(claim);
+        auditEngine.auditAllClaims();
+    }
+
+    @Transactional
+    public void decideClaim(Long claimId, ClaimStatus newStatus, String reviewerNote) {
+        claimRepository.findByIdWithLineItems(claimId).ifPresent(claim -> {
+            claim.setStatus(newStatus);
+            claim.setReviewerNote(reviewerNote);
+            if (newStatus == ClaimStatus.REJECTED) {
+                claim.setTotalApproved(BigDecimal.ZERO);
+            }
+            claimRepository.save(claim);
+        });
+    }
+
+    @Transactional
+    public void deleteClaim(Long claimId) {
+        claimRepository.deleteById(claimId);
+        auditEngine.auditAllClaims();
+    }
+
+    public List<EmployeeMonthlySummary> getMonthlySummaries(String month) {
+        List<ExpenseClaim> claims = getClaims(month, null);
+        Map<String, EmployeeMonthlySummary> map = new LinkedHashMap<>();
+
+        for (ExpenseClaim c : claims) {
+            String key = c.getEmployeeId() + "|" + c.getClaimMonth();
+            EmployeeMonthlySummary summary = map.computeIfAbsent(key, k -> new EmployeeMonthlySummary(
+                    c.getEmployeeId(), c.getEmployeeName(), c.getClaimMonth(),
+                    0, 0, 0, BigDecimal.ZERO, BigDecimal.ZERO, false, ""
+            ));
+            summary.setClaimCount(summary.getClaimCount() + 1);
+            summary.setLineCount(summary.getLineCount() + c.getLineItems().size());
+            long flagged = c.getLineItems().stream()
+                    .filter(l -> l.getAuditOutcome() != AuditOutcome.WITHIN_POLICY)
+                    .count();
+            summary.setFlaggedCount(summary.getFlaggedCount() + (int) flagged);
+            summary.setTotalClaimed(summary.getTotalClaimed().add(c.getTotalClaimed() != null ? c.getTotalClaimed() : BigDecimal.ZERO));
+            summary.setTotalApproved(summary.getTotalApproved().add(c.getTotalApproved() != null ? c.getTotalApproved() : BigDecimal.ZERO));
+            if (c.isRequiresFinanceHead()) {
+                summary.setRequiresFinanceHead(true);
+            }
+        }
+
+        for (EmployeeMonthlySummary s : map.values()) {
+            s.setApprovalSummary(s.isRequiresFinanceHead() ? "Manager + Finance Head" : "Manager Approval");
+        }
+        return new ArrayList<>(map.values());
+    }
+
+    private ExpenseLineItem toEntity(ExpenseClaim claim, ReceiptFile rf, ExtractedLineItem dto) {
+        ExpenseLineItem item = new ExpenseLineItem();
+        item.setClaim(claim);
+        item.setReceiptFile(rf);
+        item.setVendorName(dto.getVendorName());
+        item.setBillNumber(dto.getBillNumber());
+        if (dto.getExpenseDate() != null && !dto.getExpenseDate().isBlank()) {
+            try {
+                item.setExpenseDate(LocalDate.parse(dto.getExpenseDate().trim()));
+            } catch (Exception ignored) {
+            }
+        }
+        item.setCategory(parseCategory(dto.getCategory()));
+        item.setDescription(dto.getDescription());
+        item.setAmountExclGst(dto.getAmountExclGst());
+        item.setGstAmount(dto.getGstAmount());
+        item.setAmountInclGst(dto.getAmountInclGst());
+        item.setAmountInFigures(dto.getAmountInFigures());
+        item.setAmountInWords(dto.getAmountInWords());
+        item.setAmountInWordsText(dto.getAmountInWordsText());
+        item.setIncludesBreakfast(Boolean.TRUE.equals(dto.getIncludesBreakfast()));
+        item.setIsBreakfastMeal(Boolean.TRUE.equals(dto.getIsBreakfastMeal()));
+        item.setCompanyGstinPresent(Boolean.TRUE.equals(dto.getCompanyGstinPresent()));
+        item.setEmployeeNameOnInvoice(Boolean.TRUE.equals(dto.getEmployeeNameOnInvoice()));
+        item.setAttendeeCount(dto.getAttendeeCount());
+        item.setAttendeeNames(dto.getAttendeeNames());
+        item.setTravelMode(dto.getTravelMode());
+        item.setTravelClass(dto.getTravelClass());
+        item.setPriorApprovalRef(dto.getPriorApprovalRef());
+        item.setAiConfidence(dto.getConfidence());
+        item.setHasReceipt(true);
+        if (dto.getUnreadableFields() != null && !dto.getUnreadableFields().isEmpty()) {
+            item.setUnreadableFields(String.join(", ", dto.getUnreadableFields()));
+        }
+        return item;
+    }
+
+    private ExpenseCategory parseCategory(String raw) {
+        if (raw == null || raw.isBlank()) return ExpenseCategory.OTHER;
+        try {
+            return ExpenseCategory.valueOf(raw.trim().toUpperCase());
+        } catch (IllegalArgumentException e) {
+            return ExpenseCategory.OTHER;
+        }
+    }
+
+    private String sha256(byte[] bytes) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest(bytes);
+            StringBuilder sb = new StringBuilder();
+            for (byte b : digest) {
+                sb.append(String.format("%02x", b));
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            return UUID.randomUUID().toString();
+        }
+    }
+}

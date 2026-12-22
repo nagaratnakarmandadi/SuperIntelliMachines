@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Finance Review Queue | Meridian Expense Auditor</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        body { background: #f8fafc; }
+        .kpi-card { border-radius: 12px; border: 1px solid #e2e8f0; background: #fff; }
+        .claim-card { border-radius: 14px; border: 1px solid #e2e8f0; background: #fff; }
+    </style>
+</head>
+<body>
+<div th:replace="~{fragments/nav :: navbar('claims')}"></div>
+
+<div class="container-fluid px-4 py-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+        <div>
+            <h3 class="fw-bold mb-1">Finance Review Queue</h3>
+            <p class="text-muted mb-0 small">AI extracts receipt lines &amp; translates notes; deterministic policy rules flag violations, daily caps, and duplicates.</p>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            <form th:action="@{/claims/load-demo}" method="post" class="d-inline">
+                <button type="submit" class="btn btn-outline-primary btn-sm fw-semibold">Load 12-Receipt Demo Pack</button>
+            </form>
+            <form th:action="@{/claims/reaudit-all}" method="post" class="d-inline">
+                <button type="submit" class="btn btn-outline-secondary btn-sm fw-semibold">Re-Run Policy Audit</button>
+            </form>
+            <a href="/claims/new" class="btn btn-primary btn-sm fw-semibold">+ New Claim / Upload Receipts</a>
+        </div>
+    </div>
+
+    <div th:if="${success}" class="alert alert-success alert-dismissible fade show" role="alert">
+        <span th:text="${success}"></span>
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    </div>
+    <div th:if="${error}" class="alert alert-danger alert-dismissible fade show" role="alert">
+        <span th:text="${error}"></span>
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    </div>
+
+    <!-- KPI Row -->
+    <div class="row g-3 mb-4">
+        <div class="col-md-3">
+            <div class="kpi-card p-3">
+                <div class="text-muted small fw-semibold">Claims in View</div>
+                <div class="fs-3 fw-bold" th:text="${claims.size()}">0</div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="kpi-card p-3">
+                <div class="text-muted small fw-semibold">Total Claimed</div>
+                <div class="fs-3 fw-bold text-dark">₹<span th:text="${#numbers.formatDecimal(totalClaimed, 1, 'COMMA', 2, 'POINT')}">0.00</span></div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="kpi-card p-3">
+                <div class="text-muted small fw-semibold">Policy-Eligible Total</div>
+                <div class="fs-3 fw-bold text-success">₹<span th:text="${#numbers.formatDecimal(totalApproved, 1, 'COMMA', 2, 'POINT')}">0.00</span></div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="kpi-card p-3">
+                <div class="text-muted small fw-semibold">Sample Starter Pack</div>
+                <div class="small mt-1">
+                    <span th:text="${sampleFiles.size()}">0</span> sample files ready in <code>sample-receipts/</code>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Filter Bar -->
+    <form method="get" action="/claims" class="card p-3 mb-4 border-0 shadow-sm">
+        <div class="row g-2 align-items-end">
+            <div class="col-md-3">
+                <label class="form-label small fw-semibold">Claim Month</label>
+                <select name="month" class="form-select form-select-sm">
+                    <option value="">All Months</option>
+                    <option th:each="m : ${months}" th:value="${m}" th:text="${m}" th:selected="${m == selectedMonth}"></option>
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small fw-semibold">Status</label>
+                <select name="status" class="form-select form-select-sm">
+                    <option value="">All Statuses</option>
+                    <option th:each="s : ${statuses}" th:value="${s}" th:text="${s.label}" th:selected="${s == selectedStatus}"></option>
+                </select>
+            </div>
+            <div class="col-md-3">
+                <button type="submit" class="btn btn-dark btn-sm">Apply Filters</button>
+                <a href="/claims" class="btn btn-link btn-sm text-decoration-none">Reset</a>
+            </div>
+        </div>
+    </form>
+
+    <!-- Empty State -->
+    <div th:if="${claims.isEmpty()}" class="claim-card p-5 text-center">
+        <h5 class="fw-bold">No Expense Claims Yet</h5>
+        <p class="text-muted mb-3">Upload an employee's photos or PDFs, or load the 12-receipt Meridian starter pack to test every edge case right away.</p>
+        <form th:action="@{/claims/load-demo}" method="post" class="d-inline">
+            <button type="submit" class="btn btn-primary me-2">Load 12-Receipt Demo Pack</button>
+        </form>
+        <a href="/claims/new" class="btn btn-outline-dark">Upload Custom Receipts</a>
+    </div>
+
+    <!-- Claims List -->
+    <div th:each="claim : ${claims}" class="claim-card p-4 mb-4 shadow-sm">
+        <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+            <div>
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                    <h5 class="fw-bold mb-0">
+                        <a th:href="@{'/claims/' + ${claim.id}}" class="text-decoration-none text-dark">
+                            Claim #<span th:text="${claim.id}">1</span> — <span th:text="${claim.employeeName}">Employee</span>
+                        </a>
+                    </h5>
+                    <span class="badge bg-secondary-subtle text-dark" th:text="${claim.employeeId}">EMP</span>
+                    <span class="badge bg-info-subtle text-dark" th:text="${claim.city + ' (' + claim.cityTier.label + ')'}">City</span>
+                    <span class="badge"
+                          th:classappend="${claim.status.name() == 'APPROVED'} ? 'bg-success' : (${claim.status.name() == 'REJECTED'} ? 'bg-danger' : (${claim.status.name() == 'NEEDS_INFO'} ? 'bg-warning text-dark' : 'bg-primary'))"
+                          th:text="${claim.status.label}">Status</span>
+                    <span th:if="${claim.requiresFinanceHead}" class="badge bg-danger-subtle text-danger border border-danger">
+                        P12: &gt; ₹25k/mo — Needs Finance Head
+                    </span>
+                </div>
+                <div class="text-muted small mt-1">
+                    Purpose: <strong th:text="${claim.businessPurpose != null and !claim.businessPurpose.isBlank() ? claim.businessPurpose : 'Missing'}"></strong>
+                    • Submitted: <span th:text="${claim.submissionDate}"></span>
+                    • Nights: <span th:text="${claim.nightsCount}"></span>
+                </div>
+                <div th:if="${claim.translatedNote != null and !claim.translatedNote.isBlank()}" class="small text-primary mt-1">
+                    Note (Translated): <span th:text="${claim.translatedNote}"></span>
+                </div>
+            </div>
+            <div class="text-end">
+                <div class="small text-muted">Claimed: <strong>₹<span th:text="${claim.totalClaimed}">0</span></strong></div>
+                <div class="fs-5 fw-bold text-success">Approved: ₹<span th:text="${claim.totalApproved}">0</span></div>
+                <a th:href="@{'/claims/' + ${claim.id}}" class="btn btn-sm btn-outline-primary mt-1">Inspect &amp; Edit Receipts</a>
+            </div>
+        </div>
+
+        <!-- Line Items Table -->
+        <div class="table-responsive">
+            <table class="table table-sm table-hover align-middle mb-3">
+                <thead class="table-light">
+                    <tr>
+                        <th>Vendor &amp; Description</th>
+                        <th>Date</th>
+                        <th>Category</th>
+                        <th class="text-end">Claimed (₹)</th>
+                        <th class="text-end">Policy Eligible (₹)</th>
+                        <th>Outcome</th>
+                        <th>Policy Reason</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr th:each="line : ${claim.lineItems}">
+                        <td>
+                            <div class="fw-semibold" th:text="${line.vendorName != null ? line.vendorName : 'Unreadable Vendor'}"></div>
+                            <div class="small text-muted" th:text="${line.description}"></div>
+                            <div class="small text-secondary" th:if="${line.billNumber != null}">Bill: <span th:text="${line.billNumber}"></span></div>
+                        </td>
+                        <td th:text="${line.expenseDate != null ? line.expenseDate : 'Unreadable'}"></td>
+                        <td><span class="badge bg-light text-dark border" th:text="${line.category.label}"></span></td>
+                        <td class="text-end fw-semibold" th:text="${line.amountInclGst != null ? line.amountInclGst : 'Missing'}"></td>
+                        <td class="text-end fw-bold text-success" th:text="${line.approvedAmount}"></td>
+                        <td>
+                            <span class="badge"
+                                  th:classappend="${line.auditOutcome.name() == 'WITHIN_POLICY'} ? 'bg-success' : (${line.auditOutcome.name() == 'OVER_LIMIT'} ? 'bg-warning text-dark' : (${line.auditOutcome.name() == 'NEEDS_INFO'} ? 'bg-info text-dark' : (${line.auditOutcome.name() == 'POSSIBLE_DUPLICATE'} ? 'bg-purple text-white' : 'bg-danger')))"
+                                  th:style="${line.auditOutcome.name() == 'POSSIBLE_DUPLICATE'} ? 'background-color:#7c3aed' : ''"
+                                  th:text="${line.auditOutcome.label}"></span>
+                        </td>
+                        <td class="small" th:text="${line.auditReason}"></td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <!-- 1-Tap Finance Actions -->
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 pt-2 border-top">
+            <form th:action="@{'/claims/' + ${claim.id} + '/decide'}" method="post" class="d-flex flex-wrap align-items-center gap-2 flex-grow-1">
+                <input type="text" name="reviewerNote" class="form-control form-control-sm" style="max-width: 340px;"
+                       th:value="${claim.reviewerNote}" placeholder="Optional note for employee or audit trail...">
+                <button type="submit" name="decision" value="APPROVED" class="btn btn-success btn-sm fw-semibold">Approve</button>
+                <button type="submit" name="decision" value="NEEDS_INFO" class="btn btn-warning btn-sm fw-semibold">Request Info</button>
+                <button type="submit" name="decision" value="REJECTED" class="btn btn-danger btn-sm fw-semibold">Reject</button>
+            </form>
+            <form th:action="@{'/claims/' + ${claim.id} + '/delete'}" method="post" onsubmit="return confirm('Delete this claim and re-audit remaining claims?');">
+                <button type="submit" class="btn btn-outline-danger btn-sm">Delete</button>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>
