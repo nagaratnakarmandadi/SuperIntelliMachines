@@ -60,15 +60,15 @@
                     <tr th:each="s : ${summaries}">
                         <td th:text="${s.employeeId}"></td>
                         <td class="fw-semibold" th:text="${s.employeeName}"></td>
-                        <td th:text="${s.claimMonth}"></td>
+                        <td class="text-nowrap" th:text="${s.claimMonth}"></td>
                         <td class="text-center" th:text="${s.claimCount}"></td>
                         <td class="text-center" th:text="${s.lineCount}"></td>
                         <td class="text-center">
                             <span class="badge" th:classappend="${s.flaggedCount > 0} ? 'bg-warning text-dark' : 'bg-success'" th:text="${s.flaggedCount}"></span>
                         </td>
-                        <td class="text-end">₹<span th:text="${s.totalClaimed}"></span></td>
-                        <td class="text-end text-primary fw-semibold">₹<span th:text="${s.totalEligible}"></span></td>
-                        <td class="text-end fw-bold text-success">₹<span th:text="${s.totalApproved}"></span></td>
+                        <td class="text-end text-nowrap">₹<span th:text="${#numbers.formatDecimal(s.totalClaimed, 1, 'COMMA', 2, 'POINT')}"></span></td>
+                        <td class="text-end text-nowrap text-primary fw-semibold">₹<span th:text="${#numbers.formatDecimal(s.totalEligible, 1, 'COMMA', 2, 'POINT')}"></span></td>
+                        <td class="text-end text-nowrap fw-bold text-success">₹<span th:text="${#numbers.formatDecimal(s.totalApproved, 1, 'COMMA', 2, 'POINT')}"></span></td>
                         <td>
                             <span class="badge" th:classappend="${s.requiresFinanceHead} ? 'bg-danger' : 'bg-primary'" th:text="${s.approvalSummary}"></span>
                         </td>
@@ -77,9 +77,9 @@
                 <tfoot class="table-light fw-bold" th:if="${!summaries.isEmpty()}">
                     <tr>
                         <td colspan="6" class="text-end">Grand Totals:</td>
-                        <td class="text-end">₹<span th:text="${grandClaimed}"></span></td>
-                        <td class="text-end text-primary">₹<span th:text="${grandEligible}"></span></td>
-                        <td class="text-end text-success">₹<span th:text="${grandApproved}"></span></td>
+                        <td class="text-end text-nowrap">₹<span th:text="${#numbers.formatDecimal(grandClaimed, 1, 'COMMA', 2, 'POINT')}"></span></td>
+                        <td class="text-end text-nowrap text-primary">₹<span th:text="${#numbers.formatDecimal(grandEligible, 1, 'COMMA', 2, 'POINT')}"></span></td>
+                        <td class="text-end text-nowrap text-success">₹<span th:text="${#numbers.formatDecimal(grandApproved, 1, 'COMMA', 2, 'POINT')}"></span></td>
                         <td></td>
                     </tr>
                 </tfoot>

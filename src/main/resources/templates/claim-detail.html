@@ -18,10 +18,16 @@
                 <span th:if="${claim.demoData}" class="badge bg-dark-subtle text-dark border border-dark-subtle ms-1">Demo Data</span>
             </h3>
             <div class="small text-muted">
-                Purpose: <strong th:text="${claim.businessPurpose}"></strong> •
+                Purpose: <strong th:text="${claim.businessPurpose != null and !claim.businessPurpose.isBlank() ? claim.businessPurpose : 'Missing'}"></strong> •
                 Submitted: <span th:text="${claim.submissionDate}"></span> •
                 Claimed: <strong>₹<span th:text="${claim.totalClaimed}"></span></strong> •
                 Policy Eligible: <strong class="text-success">₹<span th:text="${claim.totalApproved}"></span></strong>
+            </div>
+            <div th:if="${claim.translatedNote != null and !claim.translatedNote.isBlank()}" class="small text-primary mt-1">
+                Note (Translated): <span th:text="${claim.translatedNote}"></span>
+            </div>
+            <div th:if="${(claim.translatedNote == null or claim.translatedNote.isBlank()) and claim.employeeNote != null and !claim.employeeNote.isBlank()}" class="small text-muted mt-1">
+                Employee Note: <span th:text="${claim.employeeNote}"></span>
             </div>
         </div>
         <a href="/claims" class="btn btn-outline-secondary btn-sm">Back to Review Queue</a>
