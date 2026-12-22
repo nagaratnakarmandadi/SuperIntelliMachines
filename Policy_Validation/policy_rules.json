@@ -1,0 +1,387 @@
+{
+  "policy_version": "1.0.0",
+  "currency": "INR",
+  "currency_symbol": "₹",
+  "company_name": "Acme Corp India Pvt. Ltd.",
+  "company_gstin": "29ABCDE1234F1Z5",
+  "description": "Editable corporate expense reimbursement policy rules (P1-P12). Modify limits, lists, or toggle enabled flags and re-run policy_engine.py without touching code.",
+  "city_tiers": {
+    "tier_1": [
+      "Mumbai",
+      "Delhi NCR",
+      "Bengaluru",
+      "Hyderabad",
+      "Chennai",
+      "Kolkata"
+    ],
+    "tier_2": [
+      "Pune",
+      "Ahmedabad",
+      "Jaipur",
+      "Visakhapatnam",
+      "Kochi",
+      "Lucknow",
+      "Chandigarh"
+    ],
+    "default_tier": "tier_3",
+    "aliases": {
+      "bombay": "Mumbai",
+      "navi mumbai": "Mumbai",
+      "thane": "Mumbai",
+      "delhi": "Delhi NCR",
+      "new delhi": "Delhi NCR",
+      "gurgaon": "Delhi NCR",
+      "gurugram": "Delhi NCR",
+      "noida": "Delhi NCR",
+      "greater noida": "Delhi NCR",
+      "faridabad": "Delhi NCR",
+      "ghaziabad": "Delhi NCR",
+      "ncr": "Delhi NCR",
+      "bangalore": "Bengaluru",
+      "madras": "Chennai",
+      "calcutta": "Kolkata",
+      "vizag": "Visakhapatnam",
+      "cochin": "Kochi",
+      "ernakulam": "Kochi"
+    }
+  },
+  "rules": {
+    "P1": {
+      "enabled": true,
+      "area": "Submission window",
+      "description": "Claim within 30 days of the expense date. Later claims need manager approval.",
+      "max_days_after_expense": 30,
+      "allow_future_dates": false,
+      "requires_manager_approval_when_late": true
+    },
+    "P2": {
+      "enabled": true,
+      "area": "Receipts",
+      "description": "A receipt is required for any expense above ₹200. Items of ₹200 or less may be claimed without a receipt, up to ₹1,000 per employee per month in total.",
+      "receipt_required_above": 200,
+      "monthly_no_receipt_limit": 1000
+    },
+    "P3": {
+      "enabled": true,
+      "area": "Hotel",
+      "description": "Per night, excluding GST: Tier 1 ₹5,500, Tier 2 ₹4,000, Tier 3 ₹2,500. The invoice must show the company GSTIN and the employee's name.",
+      "applicable_categories": [
+        "hotel",
+        "lodging",
+        "accommodation",
+        "stay"
+      ],
+      "per_night_limits": {
+        "tier_1": 5500,
+        "tier_2": 4000,
+        "tier_3": 2500
+      },
+      "exclude_gst": true,
+      "require_company_gstin": true,
+      "require_employee_name": true
+    },
+    "P4": {
+      "enabled": true,
+      "area": "Meals while travelling",
+      "description": "Per day, all bills added together: Tier 1 ₹1,000, Tier 2 ₹800, Tier 3 ₹600. If the hotel invoice includes breakfast, a separate breakfast bill for that day is not reimbursable.",
+      "applicable_categories": [
+        "meal",
+        "meals",
+        "food",
+        "travel_meal",
+        "dining",
+        "breakfast",
+        "lunch",
+        "dinner"
+      ],
+      "excluded_categories": [
+        "client_meal",
+        "client_entertainment",
+        "business_meal"
+      ],
+      "daily_limits": {
+        "tier_1": 1000,
+        "tier_2": 800,
+        "tier_3": 600
+      },
+      "disallow_separate_breakfast_if_hotel_includes": true,
+      "breakfast_keywords": [
+        "breakfast",
+        "bfast",
+        "morning meal",
+        "morning buffet",
+        "continental breakfast",
+        "buffet breakfast"
+      ]
+    },
+    "P5": {
+      "enabled": true,
+      "area": "Client meals",
+      "description": "Actuals up to ₹1,500 per head. Above that needs written manager approval. Attendee names and business purpose are required.",
+      "applicable_categories": [
+        "client_meal",
+        "client_entertainment",
+        "business_meal"
+      ],
+      "per_head_limit": 1500,
+      "require_written_manager_approval_above_limit": true,
+      "require_attendee_names": true,
+      "require_business_purpose": true
+    },
+    "P6": {
+      "enabled": true,
+      "area": "Local travel",
+      "description": "Cab, auto, metro or ride-hailing up to ₹1,500 per day within a city. Airport transfers are included.",
+      "applicable_categories": [
+        "local_travel",
+        "local_conveyance",
+        "cab",
+        "taxi",
+        "auto",
+        "metro",
+        "ride_hailing",
+        "airport_transfer"
+      ],
+      "allowed_modes": [
+        "cab",
+        "taxi",
+        "auto",
+        "auto rickshaw",
+        "rickshaw",
+        "metro",
+        "local train",
+        "bus",
+        "ride-hailing",
+        "ride_hailing",
+        "ride hailing",
+        "uber",
+        "ola",
+        "rapido",
+        "namma yatri",
+        "airport transfer",
+        "airport_transfer",
+        "shuttle"
+      ],
+      "daily_limit": 1500,
+      "include_airport_transfers": true
+    },
+    "P7": {
+      "enabled": true,
+      "area": "Intercity travel",
+      "description": "Economy class only by air, and up to 2nd AC by train. Flight tickets above ₹10,000 need a prior-approval reference.",
+      "applicable_categories": [
+        "intercity_travel",
+        "intercity",
+        "flight",
+        "air",
+        "airfare",
+        "train",
+        "rail",
+        "railway"
+      ],
+      "allowed_air_classes": [
+        "economy",
+        "economy class",
+        "eco",
+        "standard economy"
+      ],
+      "allowed_train_classes": [
+        "2nd ac",
+        "2ac",
+        "2a",
+        "ac 2 tier",
+        "ac 2-tier",
+        "second ac",
+        "3rd ac",
+        "3ac",
+        "3a",
+        "ac 3 tier",
+        "ac 3-tier",
+        "third ac",
+        "3e",
+        "ac 3 economy",
+        "chair car",
+        "ac chair car",
+        "cc",
+        "sleeper",
+        "sl",
+        "second sitting",
+        "2s",
+        "general"
+      ],
+      "flight_prior_approval_threshold": 10000,
+      "require_prior_approval_reference": true
+    },
+    "P8": {
+      "enabled": true,
+      "area": "Laundry",
+      "description": "Only for trips longer than 3 nights, up to ₹400 per day.",
+      "applicable_categories": [
+        "laundry",
+        "dry_cleaning",
+        "dry cleaning"
+      ],
+      "min_trip_nights_exclusive": 3,
+      "daily_limit": 400
+    },
+    "P9": {
+      "enabled": true,
+      "area": "Not reimbursable",
+      "description": "Alcohol, tobacco, minibar, in-room entertainment, fines and penalties, and personal purchases.",
+      "prohibited_categories": [
+        "alcohol",
+        "liquor",
+        "tobacco",
+        "cigarettes",
+        "minibar",
+        "in_room_entertainment",
+        "entertainment",
+        "fines",
+        "fine",
+        "penalty",
+        "penalties",
+        "personal",
+        "personal_purchase",
+        "personal_purchases"
+      ],
+      "prohibited_keywords": {
+        "alcohol": [
+          "alcohol",
+          "liquor",
+          "beer",
+          "wine",
+          "whisky",
+          "whiskey",
+          "vodka",
+          "rum",
+          "gin",
+          "tequila",
+          "cocktail",
+          "mocktail bar",
+          "spirits",
+          "champagne",
+          "scotch",
+          "imfl",
+          "pub"
+        ],
+        "tobacco": [
+          "tobacco",
+          "cigarette",
+          "cigarettes",
+          "cigar",
+          "cigars",
+          "vape",
+          "e-cigarette",
+          "nicotine",
+          "gutka",
+          "pan masala",
+          "paan",
+          "hookah",
+          "sheesha",
+          "beedi"
+        ],
+        "minibar": [
+          "minibar",
+          "mini bar",
+          "mini-bar",
+          "in-room bar",
+          "room bar"
+        ],
+        "in_room_entertainment": [
+          "in-room entertainment",
+          "in room entertainment",
+          "pay-per-view",
+          "pay per view",
+          "ppv",
+          "in-room movie",
+          "in room movie",
+          "room movie",
+          "vod",
+          "adult channel",
+          "video on demand"
+        ],
+        "fines_and_penalties": [
+          "fine",
+          "fines",
+          "penalty",
+          "penalties",
+          "challan",
+          "traffic fine",
+          "speeding ticket",
+          "parking fine",
+          "late fee",
+          "no-show fee",
+          "no show penalty",
+          "overstay penalty"
+        ],
+        "personal_purchases": [
+          "personal purchase",
+          "personal item",
+          "personal shopping",
+          "souvenir",
+          "gift for self",
+          "cosmetics",
+          "perfume",
+          "clothing",
+          "apparel",
+          "toy",
+          "toys",
+          "electronics for personal",
+          "spa",
+          "massage",
+          "salon",
+          "haircut"
+        ]
+      }
+    },
+    "P10": {
+      "enabled": true,
+      "area": "Duplicates",
+      "description": "The same bill number, or the same vendor, date and amount, cannot be claimed twice.",
+      "check_bill_number": true,
+      "check_vendor_date_amount": true,
+      "case_insensitive": true,
+      "ignore_bill_numbers": [
+        "",
+        "n/a",
+        "na",
+        "none",
+        "null",
+        "-"
+      ]
+    },
+    "P11": {
+      "enabled": true,
+      "area": "Business purpose",
+      "description": "Every claim names a trip, client or project.",
+      "require_any_of": [
+        "trip",
+        "client",
+        "project"
+      ],
+      "min_length": 2,
+      "allow_free_text_purpose": false,
+      "disallowed_placeholders": [
+        "",
+        "n/a",
+        "na",
+        "none",
+        "null",
+        "tbd",
+        "unknown",
+        "misc",
+        "general",
+        "-",
+        "test"
+      ]
+    },
+    "P12": {
+      "enabled": true,
+      "area": "Approvals",
+      "description": "The manager approves every claim. Claims above ₹25,000 per employee per month also need the finance head.",
+      "manager_approval_required": true,
+      "finance_head_monthly_threshold": 25000,
+      "finance_head_approval_required_above_threshold": true
+    }
+  }
+}
