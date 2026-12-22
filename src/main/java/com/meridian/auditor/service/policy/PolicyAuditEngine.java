@@ -610,6 +610,78 @@ public class PolicyAuditEngine {
         return false;
     }
 
+    public Optional<String> findDuplicateConflictReason(
+            String sha256Hash,
+            String filename,
+            com.meridian.auditor.dto.ExtractedReceiptData extracted,
+            List<ExpenseClaim> existingClaims
+    ) {
+        if (existingClaims == null || existingClaims.isEmpty()) {
+            return Optional.empty();
+        }
+        String cleanHash = sha256Hash != null ? sha256Hash.trim() : "";
+
+        for (ExpenseClaim existing : existingClaims) {
+            if (existing.getStatus() == ClaimStatus.REJECTED || existing.getLineItems() == null) {
+                continue;
+            }
+            if (!cleanHash.isEmpty()) {
+                for (ExpenseLineItem old : existing.getLineItems()) {
+                    ReceiptFile rf = old.getReceiptFile();
+                    if (rf != null && cleanHash.equals(rf.getSha256Hash())) {
+                        return Optional.of("Duplicate bill rejected: '" + (filename != null ? filename : "receipt")
+                                + "' was already uploaded in Claim #" + existing.getId()
+                                + " (identical receipt file). Review Queue was not updated.");
+                    }
+                }
+            }
+            if (extracted != null && extracted.getItems() != null) {
+                for (com.meridian.auditor.dto.ExtractedReceiptData.ExtractedLineItem cand : extracted.getItems()) {
+                    String candBill = (!isBlank(cand.getBillNumber()) && !cand.getBillNumber().contains("?") && !isBlank(cand.getVendorName()))
+                            ? alphaNum(cand.getVendorName()) + "|" + alphaNum(cand.getBillNumber())
+                            : "";
+                    LocalDate candDate = parseIsoDate(cand.getExpenseDate());
+                    BigDecimal candAmt = cand.getAmountInclGst() != null ? cand.getAmountInclGst()
+                            : (cand.getAmountInFigures() != null ? cand.getAmountInFigures() : cand.getAmountExclGst());
+                    String candTuple = (!isBlank(cand.getVendorName()) && candDate != null && candAmt != null)
+                            ? normalize(cand.getVendorName()) + "|" + candDate + "|" + candAmt.setScale(2, RoundingMode.HALF_UP)
+                            : "";
+
+                    for (ExpenseLineItem old : existing.getLineItems()) {
+                        if (!candBill.isEmpty() && !isBlank(old.getBillNumber()) && !old.getBillNumber().contains("?") && !isBlank(old.getVendorName())) {
+                            String oldBill = alphaNum(old.getVendorName()) + "|" + alphaNum(old.getBillNumber());
+                            if (candBill.equals(oldBill)) {
+                                return Optional.of("Duplicate bill rejected: '" + cand.getVendorName() + "' (Bill #"
+                                        + cand.getBillNumber() + ") already exists in Claim #" + existing.getId()
+                                        + ". Review Queue was not updated.");
+                            }
+                        }
+                        BigDecimal oldAmt = effectiveAmount(old);
+                        if (!candTuple.isEmpty() && !isBlank(old.getVendorName()) && old.getExpenseDate() != null && oldAmt != null) {
+                            String oldTuple = normalize(old.getVendorName()) + "|" + old.getExpenseDate() + "|" + oldAmt.setScale(2, RoundingMode.HALF_UP);
+                            if (candTuple.equals(oldTuple)) {
+                                return Optional.of("Duplicate bill rejected: '" + cand.getVendorName() + "' on "
+                                        + candDate + " (₹" + candAmt.setScale(2, RoundingMode.HALF_UP)
+                                        + ") already exists in Claim #" + existing.getId()
+                                        + ". Review Queue was not updated.");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    private LocalDate parseIsoDate(String raw) {
+        if (isBlank(raw)) return null;
+        try {
+            return LocalDate.parse(raw.trim());
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     private String alphaNum(String s) {
         return s == null ? "" : s.trim().toLowerCase().replaceAll("[^a-z0-9]", "");
     }

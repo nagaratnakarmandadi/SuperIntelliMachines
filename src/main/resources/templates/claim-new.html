@@ -151,6 +151,12 @@
             if (!resp.ok) throw new Error('HTTP ' + resp.status);
             const data = await resp.json();
 
+            if (data.duplicateDetected) {
+                statusEl.className = 'alert alert-danger small py-2 px-3 mt-2 mb-0 fw-semibold';
+                statusEl.textContent = data.duplicateMessage || 'Duplicate bill rejected: this receipt was already submitted and cannot be added to the Review Queue.';
+                return;
+            }
+
             if (data.offlineMode) {
                 statusEl.className = 'alert alert-warning small py-2 px-3 mt-2 mb-0';
                 statusEl.textContent = data.warningMessage || 'Running in offline mode — please enter unreadable dates and amounts manually.';

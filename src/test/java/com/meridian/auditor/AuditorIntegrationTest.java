@@ -69,7 +69,7 @@ class AuditorIntegrationTest {
         // Live preview endpoint returns JSON (offline mode in test profile with no API key)
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart("/claims/api/extract-preview")
                         .file(new org.springframework.mock.web.MockMultipartFile(
-                                "files", "hotel.png", "image/png", new byte[]{1, 2, 3, 4})))
+                                "files", "fresh.png", "image/png", new byte[]{9, 8, 7, 6})))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("\"offlineMode\":true")));
 
@@ -85,5 +85,31 @@ class AuditorIntegrationTest {
                         .param("reviewerNote", "Attempt premature approve"))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(flash().attribute("error", containsString("Cannot approve Claim #1")));
+
+        // Uploading an already submitted duplicate receipt bytes MUST NOT add a new claim and MUST show error
+        byte[] dupBytes = "duplicate-receipt-bytes-check".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart("/claims/upload")
+                        .file(new org.springframework.mock.web.MockMultipartFile(
+                                "files", "first.png", "image/png", dupBytes))
+                        .param("employeeId", "EMP-DUP1")
+                        .param("submissionDate", "2026-12-22"))
+                .andExpect(status().is3xxRedirection());
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart("/claims/upload")
+                        .file(new org.springframework.mock.web.MockMultipartFile(
+                                "files", "second.png", "image/png", dupBytes))
+                        .param("employeeId", "EMP-DUP1")
+                        .param("submissionDate", "2026-12-22"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/claims/new"))
+                .andExpect(flash().attribute("error", containsString("Duplicate bill rejected")));
+
+        // Live preview also flags duplicate immediately before submit
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart("/claims/api/extract-preview")
+                        .file(new org.springframework.mock.web.MockMultipartFile(
+                                "files", "second.png", "image/png", dupBytes)))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("\"duplicateDetected\":true")))
+                .andExpect(content().string(containsString("Duplicate bill rejected")));
     }
 }

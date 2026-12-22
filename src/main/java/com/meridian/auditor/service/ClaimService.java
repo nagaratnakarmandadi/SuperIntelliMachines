@@ -100,6 +100,8 @@ public class ClaimService {
 
     public record ReceiptPreviewResponse(
             boolean offlineMode,
+            boolean duplicateDetected,
+            String duplicateMessage,
             String warningMessage,
             String detectedLanguage,
             String translatedNote,
@@ -112,24 +114,50 @@ public class ClaimService {
 
     public ReceiptPreviewResponse previewUploads(List<MultipartFile> files, String employeeNote) throws IOException {
         boolean anyOffline = false;
+        boolean duplicateDetected = false;
+        List<String> duplicateMessages = new ArrayList<>();
         List<String> warnings = new ArrayList<>();
         String detectedLanguage = null;
         String translatedNote = null;
         List<ExtractedLineItem> allItems = new ArrayList<>();
         Map<String, ExtractedReceiptData> extractedByFileKey = new LinkedHashMap<>();
+        List<ExpenseClaim> existingClaims = claimRepository.findAllWithLineItems();
+        Set<String> batchHashes = new HashSet<>();
 
         if (files != null) {
             for (MultipartFile file : files) {
                 if (file == null || file.isEmpty()) continue;
                 byte[] bytes = file.getBytes();
                 String originalName = file.getOriginalFilename() != null ? file.getOriginalFilename() : "receipt";
+                String hash = sha256(bytes);
+
+                if (!batchHashes.add(hash)) {
+                    duplicateDetected = true;
+                    duplicateMessages.add("Duplicate bill rejected: '" + originalName + "' appears twice in the same upload.");
+                    continue;
+                }
+
+                // Check SHA-256 against active claims BEFORE calling AI if exact same file was already submitted
+                Optional<String> hashDup = auditEngine.findDuplicateConflictReason(hash, originalName, null, existingClaims);
+                if (hashDup.isPresent()) {
+                    duplicateDetected = true;
+                    duplicateMessages.add(hashDup.get());
+                    continue;
+                }
+
                 ExtractedReceiptData extracted = extractReceipt(bytes, file.getContentType(), originalName, employeeNote);
+                Optional<String> contentDup = auditEngine.findDuplicateConflictReason(hash, originalName, extracted, existingClaims);
+                if (contentDup.isPresent()) {
+                    duplicateDetected = true;
+                    duplicateMessages.add(contentDup.get());
+                }
+
                 if (extracted.isOfflineMode()) {
                     anyOffline = true;
                     if (extracted.getWarningMessage() != null && !extracted.getWarningMessage().isBlank()) {
                         warnings.add(extracted.getWarningMessage());
                     }
-                } else {
+                } else if (contentDup.isEmpty()) {
                     extractedByFileKey.put(fileCacheKey(originalName, bytes.length), extracted);
                 }
                 if (detectedLanguage == null && extracted.getDetectedLanguage() != null) {
@@ -148,9 +176,12 @@ public class ClaimService {
         String suggestedEmployeeName = detectGuestNameFromExtractedItems(allItems);
         Integer suggestedNights = detectNightsFromExtractedItems(allItems);
         String warningMessage = warnings.isEmpty() ? null : String.join(" ", new LinkedHashSet<>(warnings));
+        String duplicateMessage = duplicateMessages.isEmpty() ? null : String.join(" ", new LinkedHashSet<>(duplicateMessages));
 
         return new ReceiptPreviewResponse(
                 anyOffline,
+                duplicateDetected,
+                duplicateMessage,
                 warningMessage,
                 detectedLanguage,
                 translatedNote,
@@ -208,16 +239,35 @@ public class ClaimService {
             String prefetchedExtractionsJson
     ) throws IOException {
         Map<String, ExtractedReceiptData> prefetched = parsePrefetchedExtractions(prefetchedExtractionsJson);
+        List<ExpenseClaim> existingClaims = claimRepository.findAllWithLineItems();
+        Set<String> batchHashes = new HashSet<>();
         List<DemoReceiptInput> inputs = new ArrayList<>();
         if (files != null) {
             for (MultipartFile file : files) {
                 if (file == null || file.isEmpty()) continue;
                 byte[] bytes = file.getBytes();
                 String originalName = file.getOriginalFilename() != null ? file.getOriginalFilename() : "receipt";
+                String hash = sha256(bytes);
+
+                if (!batchHashes.add(hash)) {
+                    throw new IllegalArgumentException("Duplicate bill rejected: '" + originalName
+                            + "' was selected twice in the same upload. Review Queue was not updated.");
+                }
+                Optional<String> hashDup = auditEngine.findDuplicateConflictReason(hash, originalName, null, existingClaims);
+                if (hashDup.isPresent()) {
+                    throw new IllegalArgumentException(hashDup.get());
+                }
+
                 ExtractedReceiptData cached = prefetched.get(fileCacheKey(originalName, bytes.length));
                 ExtractedReceiptData extracted = (cached != null && !cached.isOfflineMode())
                         ? cached
                         : extractReceipt(bytes, file.getContentType(), originalName, employeeNote);
+
+                Optional<String> contentDup = auditEngine.findDuplicateConflictReason(hash, originalName, extracted, existingClaims);
+                if (contentDup.isPresent()) {
+                    throw new IllegalArgumentException(contentDup.get());
+                }
+
                 inputs.add(new DemoReceiptInput(originalName, file.getContentType(), bytes, extracted));
             }
         }
