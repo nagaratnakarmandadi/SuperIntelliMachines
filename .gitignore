@@ -2,6 +2,7 @@ target/
 .mvn/wrapper/maven-wrapper.jar
 data/
 uploads/
+sample-receipts/
 .env
 .env.*
 !.env.example

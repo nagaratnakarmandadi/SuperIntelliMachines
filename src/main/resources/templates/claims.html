@@ -122,6 +122,12 @@
                     <span th:if="${claim.requiresFinanceHead}" class="badge bg-danger-subtle text-danger border border-danger">
                         P12: &gt; ₹25k/mo — Needs Finance Head
                     </span>
+                    <span th:if="${claim.demoData}" class="badge bg-dark-subtle text-dark border border-dark-subtle">
+                        Demo Data
+                    </span>
+                    <span th:if="${claim.offlineFallback}" class="badge bg-warning text-dark">
+                        Offline Mode Fallback
+                    </span>
                 </div>
                 <div class="text-muted small mt-1">
                     Purpose: <strong th:text="${claim.businessPurpose != null and !claim.businessPurpose.isBlank() ? claim.businessPurpose : 'Missing'}"></strong>

@@ -67,8 +67,14 @@ public class ClaimService {
         return claims;
     }
 
+    @Transactional(readOnly = true)
     public ExpenseClaim getClaim(Long id) {
-        return claimRepository.findByIdWithLineItems(id).orElse(null);
+        ExpenseClaim claim = claimRepository.findByIdWithLineItems(id).orElse(null);
+        if (claim != null) {
+            claimRepository.findByIdWithReceipts(id).ifPresent(withReceipts ->
+                    claim.getReceipts().size());
+        }
+        return claim;
     }
 
     public List<String> getAvailableMonths() {
@@ -86,6 +92,8 @@ public class ClaimService {
         return candidate;
     }
 
+    public record DemoReceiptInput(String filename, String contentType, byte[] bytes, ExtractedReceiptData extracted) {}
+
     @Transactional
     public ExpenseClaim createClaimFromUploads(
             String employeeId,
@@ -96,6 +104,60 @@ public class ClaimService {
             Integer nightsCount,
             String employeeNote,
             List<MultipartFile> files,
+            boolean addNoReceiptItem,
+            String noReceiptDesc,
+            BigDecimal noReceiptAmount,
+            LocalDate noReceiptDate,
+            String noReceiptCategory
+    ) throws IOException {
+        List<DemoReceiptInput> inputs = new ArrayList<>();
+        if (files != null) {
+            for (MultipartFile file : files) {
+                if (file == null || file.isEmpty()) continue;
+                byte[] bytes = file.getBytes();
+                String originalName = file.getOriginalFilename() != null ? file.getOriginalFilename() : "receipt";
+                ExtractedReceiptData extracted = extractor.extract(bytes, file.getContentType(), originalName, employeeNote);
+                inputs.add(new DemoReceiptInput(originalName, file.getContentType(), bytes, extracted));
+            }
+        }
+        return createClaimInternal(
+                employeeId, employeeName, businessPurpose, city, submissionDate, nightsCount, employeeNote,
+                inputs, false, addNoReceiptItem, noReceiptDesc, noReceiptAmount, noReceiptDate, noReceiptCategory
+        );
+    }
+
+    @Transactional
+    public ExpenseClaim createDemoClaim(
+            String employeeId,
+            String employeeName,
+            String businessPurpose,
+            String city,
+            LocalDate submissionDate,
+            Integer nightsCount,
+            String employeeNote,
+            List<DemoReceiptInput> demoReceipts,
+            boolean addNoReceiptItem,
+            String noReceiptDesc,
+            BigDecimal noReceiptAmount,
+            LocalDate noReceiptDate,
+            String noReceiptCategory
+    ) throws IOException {
+        return createClaimInternal(
+                employeeId, employeeName, businessPurpose, city, submissionDate, nightsCount, employeeNote,
+                demoReceipts, true, addNoReceiptItem, noReceiptDesc, noReceiptAmount, noReceiptDate, noReceiptCategory
+        );
+    }
+
+    private ExpenseClaim createClaimInternal(
+            String employeeId,
+            String employeeName,
+            String businessPurpose,
+            String city,
+            LocalDate submissionDate,
+            Integer nightsCount,
+            String employeeNote,
+            List<DemoReceiptInput> receipts,
+            boolean demoData,
             boolean addNoReceiptItem,
             String noReceiptDesc,
             BigDecimal noReceiptAmount,
@@ -114,29 +176,36 @@ public class ClaimService {
         claim.setClaimMonth(subDate.format(DateTimeFormatter.ofPattern("yyyy-MM")));
         claim.setNightsCount(nightsCount != null && nightsCount > 0 ? nightsCount : 1);
         claim.setEmployeeNote(employeeNote);
+        claim.setDemoData(demoData);
         claim.setCityTier(policyService.resolveCityTier(city, policyService.getSettings()));
 
         List<String> translatedNotes = new ArrayList<>();
+        Set<String> extractionWarnings = new LinkedHashSet<>();
 
-        if (files != null) {
-            for (MultipartFile file : files) {
-                if (file == null || file.isEmpty()) continue;
-
-                byte[] bytes = file.getBytes();
-                String originalName = file.getOriginalFilename() != null ? file.getOriginalFilename() : "receipt";
+        if (receipts != null) {
+            for (DemoReceiptInput input : receipts) {
+                String originalName = input.filename() != null ? input.filename() : "receipt";
                 String storedName = UUID.randomUUID() + "_" + originalName.replaceAll("[^a-zA-Z0-9._-]", "_");
-                Files.write(uploadDir.resolve(storedName), bytes);
+                Files.write(uploadDir.resolve(storedName), input.bytes());
 
                 ReceiptFile rf = new ReceiptFile();
                 rf.setClaim(claim);
                 rf.setOriginalFilename(originalName);
                 rf.setStoredFilename(storedName);
-                rf.setContentType(file.getContentType());
-                rf.setSha256Hash(sha256(bytes));
+                rf.setContentType(input.contentType());
+                rf.setSha256Hash(sha256(input.bytes()));
 
-                ExtractedReceiptData extracted = extractor.extract(bytes, file.getContentType(), originalName, employeeNote);
+                ExtractedReceiptData extracted = input.extracted();
                 rf.setDetectedLanguage(extracted.getDetectedLanguage());
+                rf.setOfflineFallback(extracted.isOfflineMode());
+                rf.setExtractionWarning(extracted.getWarningMessage());
                 rf.setRawAiJson(objectMapper.writeValueAsString(extracted));
+                if (extracted.isOfflineMode()) {
+                    claim.setOfflineFallback(true);
+                    if (extracted.getWarningMessage() != null && !extracted.getWarningMessage().isBlank()) {
+                        extractionWarnings.add(extracted.getWarningMessage());
+                    }
+                }
                 if (extracted.getTranslatedNote() != null && !extracted.getTranslatedNote().isBlank()) {
                     translatedNotes.add(extracted.getTranslatedNote());
                 }
@@ -163,6 +232,9 @@ public class ClaimService {
 
         if (!translatedNotes.isEmpty()) {
             claim.setTranslatedNote(translatedNotes.get(0));
+        }
+        if (!extractionWarnings.isEmpty()) {
+            claim.setExtractionWarning(String.join(" ", extractionWarnings));
         }
 
         ExpenseClaim saved = claimRepository.save(claim);

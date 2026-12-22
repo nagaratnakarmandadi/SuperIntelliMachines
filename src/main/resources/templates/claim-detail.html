@@ -15,6 +15,7 @@
             <h3 class="fw-bold mb-0">
                 Claim #<span th:text="${claim.id}">1</span> — <span th:text="${claim.employeeName}">Employee</span>
                 <span class="badge bg-secondary ms-1" th:text="${claim.city + ' (' + claim.cityTier.label + ')'}"></span>
+                <span th:if="${claim.demoData}" class="badge bg-dark-subtle text-dark border border-dark-subtle ms-1">Demo Data</span>
             </h3>
             <div class="small text-muted">
                 Purpose: <strong th:text="${claim.businessPurpose}"></strong> •
@@ -27,6 +28,13 @@
     </div>
 
     <div th:if="${success}" class="alert alert-success" th:text="${success}"></div>
+    <div th:if="${claim.demoData}" class="alert alert-secondary border" role="alert">
+        <strong>Demo Data:</strong> Loaded from the 12-Receipt Meridian Starter Pack for policy testing.
+    </div>
+    <div th:if="${claim.offlineFallback}" class="alert alert-warning border border-warning" role="alert">
+        <strong>Extraction Warning (offline mode):</strong>
+        <span th:text="${claim.extractionWarning != null ? claim.extractionWarning : 'Running in offline mode because Gemini extraction was unavailable. Please enter any unreadable dates or amounts manually.'}"></span>
+    </div>
 
     <div class="row g-4">
         <!-- Left: Uploaded Receipt Previews -->
@@ -71,7 +79,9 @@
                     <div class="row g-2">
                         <div class="col-md-4">
                             <label class="form-label small fw-semibold">Vendor</label>
-                            <input type="text" name="vendorName" class="form-control form-control-sm" th:value="${line.vendorName}">
+                            <input type="text" name="vendorName" class="form-control form-control-sm"
+                                   th:classappend="${line.vendorName == null or line.vendorName.isBlank()} ? 'border-warning bg-warning-subtle' : ''"
+                                   th:value="${line.vendorName}" placeholder="Enter vendor">
                         </div>
                         <div class="col-md-3">
                             <label class="form-label small fw-semibold">Bill No.</label>
@@ -79,7 +89,9 @@
                         </div>
                         <div class="col-md-2">
                             <label class="form-label small fw-semibold">Date</label>
-                            <input type="date" name="expenseDate" class="form-control form-control-sm" th:value="${line.expenseDate}">
+                            <input type="date" name="expenseDate" class="form-control form-control-sm"
+                                   th:classappend="${line.expenseDate == null} ? 'border-warning bg-warning-subtle' : ''"
+                                   th:value="${line.expenseDate}">
                         </div>
                         <div class="col-md-3">
                             <label class="form-label small fw-semibold">Category</label>
@@ -98,7 +110,9 @@
                         </div>
                         <div class="col-md-3">
                             <label class="form-label small fw-semibold">Total Incl. GST (₹)</label>
-                            <input type="number" step="0.01" name="amountInclGst" class="form-control form-control-sm" th:value="${line.amountInclGst}">
+                            <input type="number" step="0.01" name="amountInclGst" class="form-control form-control-sm"
+                                   th:classappend="${line.amountInclGst == null} ? 'border-warning bg-warning-subtle' : ''"
+                                   th:value="${line.amountInclGst}" placeholder="Unreadable - enter amount">
                         </div>
                         <div class="col-md-3">
                             <label class="form-label small fw-semibold">Purpose (Claim)</label>

@@ -74,11 +74,10 @@ PdfReportService         Inline edit + Re-audit + 1-tap Approve/Reject/Needs Inf
 * **How It Works (Plain English):**
   * When `GEMINI_API_KEY` is set, `GeminiReceiptExtractor` sends the uploaded image or PDF bytes (plus the employee's note) to Gemini (`gemini-3.8-flash`) and asks for strict JSON containing vendor, bill number, date, category, GST breakdown, amount in figures & words, language detected, and English translations.
   * It instructs Gemini **never to guess** blurry or cut-off numbers/dates and instead put them in `unreadableFields`.
-  * When `GEMINI_API_KEY` is empty (or the API call fails), it falls back to `extractOfflineFallback`: first matching the 12 starter-pack sample filenames, then trying PDFBox text extraction for text PDFs, and otherwise marking fields unreadable so Java flags `NEEDS_INFO`.
+  * When `GEMINI_API_KEY` is empty (or the API call fails), it falls back to `extractOfflineFallback`: trying PDFBox text extraction for text-based PDFs and otherwise marking unreadable fields as `null` (`Needs info`) with an `"offline mode"` warning — never returning guessed or sample values.
 * **What Is Finished:**
   * Live Gemini REST client call (`RestClient`) with JSON response mode and prompt covering Hindi/Telugu/mixed bills, line-item splitting, GST breakdown, and words-vs-figures extraction.
-  * PDFBox text extraction fallback for text-based PDFs.
-  * Offline demo-pack matcher so the team can run the app without an API key.
+  * PDFBox text extraction fallback for text-based PDFs and safe `offline mode` fallback when extraction fails or `GEMINI_API_KEY` is missing.
 * **What Is Missing or Weak:**
   * **Live Gemini path is UNTESTED:** `callGeminiApi` has not been verified yet with a real `GEMINI_API_KEY` or mocked `RestClient` unit test.
   * **Multi-page / scanned PDFs offline:** PDFBox `PDFTextStripper` returns empty text on scanned image-only PDFs, and Gemini live mode has size/token considerations for large multi-page PDFs.
@@ -89,7 +88,7 @@ PdfReportService         Inline edit + Re-audit + 1-tap Approve/Reject/Needs Inf
   2. Test `GeminiReceiptExtractor` with a real `GEMINI_API_KEY` against real Hindi, Telugu, mixed-language, blurry, and multi-line hotel photos/PDFs, and tune the prompt based on actual outputs.
   3. Upgrade `parsePlainTextReceipt` to extract `amountInWords` and handle multi-line PDF bills (e.g., hotel room + minibar) even when offline.
   4. Handle scanned PDFs cleanly (e.g., render pages to PNG via PDFBox `PDFRenderer` if a PDF exceeds inline limits or needs per-page preview) and surface an extraction warning banner if Gemini fell back to manual entry.
-  5. Remove or isolate the hardcoded `matchSampleFilename` shortcut behind a config flag (`auditor.demo-fallback=true`) once real receipt extraction is tested so production uploads never match filenames accidentally.
+  5. Add multi-page scanned PDF rendering via PDFBox `PDFRenderer` if large PDFs need page-by-page extraction.
 
 ---
 
@@ -170,8 +169,9 @@ PdfReportService         Inline edit + Re-audit + 1-tap Approve/Reject/Needs Inf
 
 Be upfront about these before demo day:
 
-1. **Offline Extraction Uses Filename Shortcuts (`GeminiReceiptExtractor.matchSampleFilename`):**
-   * When `GEMINI_API_KEY` is blank, the 12 files named `sample_01_*` through `sample_12_*` return pre-mapped JSON instead of running real OCR. Any other uploaded photo in offline mode returns blank fields (`NEEDS_INFO`), and text PDFs use basic regex (`parsePlainTextReceipt`).
+1. **Demo Data Is Scoped to `SampleDataService` ("Load 12-Receipt Demo Pack"):**
+   * Normal receipt uploads via `GeminiReceiptExtractor` never use hardcoded or sample values. Sample extractions exist only inside `SampleDataService.loadDemoClaims()`, and loaded demo claims are labelled `Demo Data` on screen.
+   * When `GEMINI_API_KEY` is blank on a normal upload, text PDFs use basic regex (`parsePlainTextReceipt`) and images return unreadable fields (`Needs info`) with an `"offline mode"` warning.
 2. **Live Gemini API Is Untested So Far:**
    * All current tests (`AuditorIntegrationTest` and `PolicyAuditEngineTest`) ran with `gemini.api.key=` (empty). Real Gemini responses on messy phone photos, Hindi/Telugu scripts, and multi-page PDFs still need live testing by Member 2.
 3. **Sample Receipts Are Synthetic:**

@@ -27,9 +27,10 @@ class AuditorIntegrationTest {
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/claims"));
 
-        // Review queue renders claims
+        // Review queue renders demo claims with explicit Demo Data label
         mockMvc.perform(get("/claims"))
                 .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Demo Data")))
                 .andExpect(content().string(containsString("Rahul Sharma")))
                 .andExpect(content().string(containsString("Neha Verma")));
 

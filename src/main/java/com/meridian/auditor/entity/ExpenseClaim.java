@@ -66,6 +66,15 @@ public class ExpenseClaim {
     @Column(columnDefinition = "TEXT")
     private String reviewerNote;
 
+    @Column(nullable = false)
+    private boolean offlineFallback = false;
+
+    @Column(nullable = false)
+    private boolean demoData = false;
+
+    @Column(columnDefinition = "TEXT")
+    private String extractionWarning;
+
     @Column(precision = 12, scale = 2)
     private BigDecimal totalClaimed = BigDecimal.ZERO;
 

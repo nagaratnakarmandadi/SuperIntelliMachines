@@ -31,6 +31,7 @@ public class GeminiReceiptExtractor {
     private final RestClient restClient;
     private final ObjectMapper objectMapper;
 
+    @org.springframework.beans.factory.annotation.Autowired
     public GeminiReceiptExtractor(
             RestClient.Builder restClientBuilder,
             ObjectMapper objectMapper,
@@ -51,6 +52,13 @@ public class GeminiReceiptExtractor {
                 .build();
     }
 
+    GeminiReceiptExtractor(RestClient restClient, ObjectMapper objectMapper, String apiKey, String model) {
+        this.restClient = restClient;
+        this.objectMapper = objectMapper;
+        this.apiKey = apiKey != null ? apiKey.trim() : "";
+        this.model = model;
+    }
+
     public boolean isGeminiConfigured() {
         return !apiKey.isBlank();
     }
@@ -60,7 +68,11 @@ public class GeminiReceiptExtractor {
             try {
                 return callGeminiApi(fileBytes, normalizeMimeType(mimeType, filename), employeeNote);
             } catch (Exception e) {
-                log.warn("Gemini extraction failed for {}: {}. Falling back to local parser.", filename, e.getMessage());
+                log.warn("Gemini extraction failed for {}: {}. Falling back to offline mode.", filename, e.getMessage());
+                return buildUnreadableOfflineResult(
+                        employeeNote,
+                        "Gemini extraction failed — running in offline mode. Please enter unreadable amounts and dates manually."
+                );
             }
         }
         return extractOfflineFallback(fileBytes, mimeType, filename, employeeNote);
@@ -163,37 +175,42 @@ public class GeminiReceiptExtractor {
     }
 
     /**
-     * Offline / demo extraction fallback:
-     * 1. Parses PDF text if the uploaded file is a text-based PDF.
-     * 2. Recognizes known starter-pack sample receipts if tested without GEMINI_API_KEY.
-     * 3. Otherwise flags core fields as unreadable so Anita is prompted to fill/verify instead of guessing.
+     * Offline extraction fallback (no hardcoded or sample values):
+     * 1. Parses literal embedded PDF text if the uploaded file is a text-based PDF.
+     * 2. Otherwise flags core fields as unreadable (Needs info) so Anita enters them manually instead of guessing.
      */
     ExtractedReceiptData extractOfflineFallback(byte[] fileBytes, String mimeType, String filename, String employeeNote) {
         String lowerName = filename != null ? filename.toLowerCase() : "";
 
-        // Try matching known starter-pack filenames first for smooth offline demos
-        ExtractedReceiptData sampleMatch = matchSampleFilename(lowerName, employeeNote);
-        if (sampleMatch != null) {
-            return sampleMatch;
-        }
-
-        // Try PDF text extraction for generic PDFs
+        // Try PDF text extraction for generic text-based PDFs
         if (fileBytes != null && (lowerName.endsWith(".pdf") || "application/pdf".equalsIgnoreCase(mimeType))) {
             try (PDDocument doc = Loader.loadPDF(fileBytes)) {
                 String text = new PDFTextStripper().getText(doc);
                 if (text != null && !text.isBlank()) {
-                    return parsePlainTextReceipt(text, employeeNote);
+                    ExtractedReceiptData pdfResult = parsePlainTextReceipt(text, employeeNote);
+                    pdfResult.setOfflineMode(true);
+                    pdfResult.setWarningMessage("Running in offline mode (PDF text parser). Please review unreadable or missing fields.");
+                    return pdfResult;
                 }
             } catch (Exception e) {
                 log.debug("PDF text fallback failed for {}: {}", filename, e.getMessage());
             }
         }
 
+        return buildUnreadableOfflineResult(
+                employeeNote,
+                "Running in offline mode (Gemini extraction unavailable). Please enter unreadable amounts and dates manually."
+        );
+    }
+
+    private ExtractedReceiptData buildUnreadableOfflineResult(String employeeNote, String warningMessage) {
         ExtractedReceiptData data = new ExtractedReceiptData();
-        data.setDetectedLanguage("Unknown (Offline Mode)");
+        data.setDetectedLanguage("Offline Mode");
         data.setTranslatedNote(employeeNote);
+        data.setOfflineMode(true);
+        data.setWarningMessage(warningMessage);
         ExtractedLineItem item = new ExtractedLineItem();
-        item.setDescription("Manual review needed (set GEMINI_API_KEY for automatic OCR extraction)");
+        item.setDescription("Extraction unavailable in offline mode — manual entry required");
         item.setConfidence(0.0);
         item.setUnreadableFields(new ArrayList<>(List.of("vendorName", "expenseDate", "amountInclGst")));
         data.setItems(List.of(item));
@@ -237,123 +254,6 @@ public class GeminiReceiptExtractor {
 
         data.setItems(List.of(item));
         return data;
-    }
-
-    private ExtractedReceiptData matchSampleFilename(String lowerName, String employeeNote) {
-        if (!lowerName.contains("sample_")) {
-            return null;
-        }
-        ExtractedReceiptData data = new ExtractedReceiptData();
-        data.setTranslatedNote(employeeNote);
-
-        if (lowerName.contains("sample_01_hotel_split")) {
-            ExtractedLineItem room = line("Hotel Deccan Grand", "HDG-2026-441", "2026-12-10", "HOTEL",
-                    "2 nights Executive Room (CP - Breakfast Included)", "10600", "1272", "11872", 0.96);
-            room.setIncludesBreakfast(true);
-            room.setCompanyGstinPresent(true);
-            room.setEmployeeNameOnInvoice(true);
-
-            ExtractedLineItem bar = line("Hotel Deccan Grand", "HDG-2026-441", "2026-12-10", "ALCOHOL_TOBACCO_PERSONAL",
-                    "In-room minibar & 2x Kingfisher Beer", "950", "171", "1121", 0.94);
-            data.setItems(List.of(room, bar));
-            return data;
-        }
-        if (lowerName.contains("sample_02_breakfast_overlap")) {
-            ExtractedLineItem bfast = line("Udupi Sagar Cafe", "USC-882", "2026-12-11", "MEALS",
-                    "South Indian Breakfast & Filter Coffee", "320", "16", "336", 0.95);
-            bfast.setIsBreakfastMeal(true);
-            data.setItems(List.of(bfast));
-            return data;
-        }
-        if (lowerName.contains("sample_03_meal_lunch_hindi")) {
-            data.setDetectedLanguage("Hindi");
-            data.setTranslatedNote("Lunch during client visit in Bengaluru (translated from Hindi)");
-            data.setItems(List.of(line("Annapurna Bhojanalaya (Hindi Bill)", "AB-119", "2026-12-12", "MEALS",
-                    "Thali Lunch & Lassi (translated from Hindi)", "450", "22.50", "472.50", 0.91)));
-            return data;
-        }
-        if (lowerName.contains("sample_04_meal_dinner_telugu")) {
-            data.setDetectedLanguage("Telugu / Mixed");
-            data.setTranslatedNote("Dinner after client demo (translated from Telugu)");
-            data.setItems(List.of(line("Bawarchi Spice Kitchen (Telugu Bill)", "BSK-502", "2026-12-12", "MEALS",
-                    "Biryani & Curries Dinner (translated from Telugu)", "650", "32.50", "682.50", 0.90)));
-            return data;
-        }
-        if (lowerName.contains("sample_05_blurry_missing")) {
-            ExtractedLineItem blurry = line("Metro Fresh Mart", "MFM-??", null, "MEALS",
-                    "Smudged thermal receipt - date and total unreadable", null, null, null, 0.25);
-            blurry.setUnreadableFields(new ArrayList<>(List.of("expenseDate", "amountInclGst")));
-            data.setItems(List.of(blurry));
-            return data;
-        }
-        if (lowerName.contains("sample_06_words_mismatch")) {
-            ExtractedLineItem mismatch = line("Royal Darbar Catering", "RDC-774", "2026-12-13", "MEALS",
-                    "Team snacks - figures and words mismatch on handwritten bill", "800", "0", "800", 0.65);
-            mismatch.setAmountInFigures(new BigDecimal("800.00"));
-            mismatch.setAmountInWords(new BigDecimal("1800.00"));
-            mismatch.setAmountInWordsText("Rupees One Thousand Eight Hundred Only");
-            data.setItems(List.of(mismatch));
-            return data;
-        }
-        if (lowerName.contains("sample_07_duplicate_cab")) {
-            ExtractedLineItem cab = line("Uber India", "UBR-90128", "2026-12-10", "LOCAL_TRAVEL",
-                    "Airport transfer to hotel", "680", "34", "714", 0.97);
-            cab.setTravelMode("CAB");
-            data.setItems(List.of(cab));
-            return data;
-        }
-        if (lowerName.contains("sample_08_stale_receipt")) {
-            data.setItems(List.of(line("Cafe Coffee Day", "CCD-104", "2026-10-15", "MEALS",
-                    "Coffee & sandwich during pre-sales visit", "380", "19", "399", 0.93)));
-            return data;
-        }
-        if (lowerName.contains("sample_09_client_dinner")) {
-            ExtractedLineItem client = line("Barbeque Nation", "BQN-3320", "2026-12-14", "CLIENT_MEALS",
-                    "Client dinner with Acme Corp architecture team", "6800", "340", "7140", 0.96);
-            client.setAttendeeCount(4);
-            client.setAttendeeNames("Ravi Kumar, Priya Nair (Acme), Vikram S (Acme), Anita R");
-            data.setItems(List.of(client));
-            return data;
-        }
-        if (lowerName.contains("sample_10_flight_no_approval")) {
-            ExtractedLineItem flight = line("IndiGo Airlines", "6E-PNR-8821", "2026-12-09", "INTERCITY_TRAVEL",
-                    "BLR -> DEL Return Economy Ticket", "11800", "590", "12390", 0.98);
-            flight.setTravelMode("AIR");
-            flight.setTravelClass("ECONOMY");
-            data.setItems(List.of(flight));
-            return data;
-        }
-        if (lowerName.contains("sample_11_laundry_short_trip")) {
-            data.setItems(List.of(line("FabFresh Laundry", "FFL-209", "2026-12-11", "LAUNDRY",
-                    "Express shirt & trouser pressing", "350", "0", "350", 0.92)));
-            return data;
-        }
-        if (lowerName.contains("sample_12_hotel_missing_gstin")) {
-            ExtractedLineItem hotel = line("Pinewood Inn", "PWI-118", "2026-12-15", "HOTEL",
-                    "1 night Deluxe Room", "3200", "384", "3584", 0.89);
-            hotel.setCompanyGstinPresent(false);
-            hotel.setEmployeeNameOnInvoice(true);
-            data.setItems(List.of(hotel));
-            return data;
-        }
-        return null;
-    }
-
-    private ExtractedLineItem line(String vendor, String billNo, String date, String category, String desc,
-                                   String excl, String gst, String incl, double conf) {
-        ExtractedLineItem item = new ExtractedLineItem();
-        item.setVendorName(vendor);
-        item.setBillNumber(billNo);
-        item.setExpenseDate(date);
-        item.setCategory(category);
-        item.setDescription(desc);
-        item.setAmountExclGst(excl != null ? new BigDecimal(excl) : null);
-        item.setGstAmount(gst != null ? new BigDecimal(gst) : null);
-        BigDecimal total = incl != null ? new BigDecimal(incl) : null;
-        item.setAmountInclGst(total);
-        item.setAmountInFigures(total);
-        item.setConfidence(conf);
-        return item;
     }
 
     private String normalizeMimeType(String mimeType, String filename) {

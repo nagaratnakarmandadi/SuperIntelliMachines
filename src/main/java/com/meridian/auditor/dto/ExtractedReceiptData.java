@@ -10,6 +10,8 @@ import java.util.List;
 public class ExtractedReceiptData {
     private String detectedLanguage = "English";
     private String translatedNote;
+    private boolean offlineMode = false;
+    private String warningMessage;
     private List<ExtractedLineItem> items = new ArrayList<>();
 
     @Data

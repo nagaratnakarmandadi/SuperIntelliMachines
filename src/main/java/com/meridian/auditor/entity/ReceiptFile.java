@@ -31,6 +31,12 @@ public class ReceiptFile {
 
     private String detectedLanguage;
 
+    @Column(nullable = false)
+    private boolean offlineFallback = false;
+
+    @Column(columnDefinition = "TEXT")
+    private String extractionWarning;
+
     @Column(columnDefinition = "TEXT")
     private String rawAiJson;
 }
